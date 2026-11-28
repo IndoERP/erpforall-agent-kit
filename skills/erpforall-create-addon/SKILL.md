@@ -60,6 +60,7 @@ demo = ["demo/sample_library_demo.xml"]
 ```
 
 - Keys the guide documents: `name`, `summary`, `description`, `version`, `license`, `author`, `category`, `application`, `depends`, `data`, `demo`, `auto_install`, `countries`, `excludes`, `installable`, `icon`, `pre_init_hook`, `post_init_hook`, `uninstall_hook`, `exact_only`, and a free-form `[extra]` table. **Unknown keys are refused.**
+- The parser also accepts `required_migrations`, the upgrade steps a release cannot do without (`sale`: `required_migrations = ["migrations/1.13/post-backfill-line-order-date.sql"]`); see skill `erpforall-migrations`.
 - `icon = "lucide:<name>"` (same form as a menu's `web_icon`) is the addon's icon on the Apps page and in the Settings sidebar; any other form refuses the manifest. Declare one for an addon that shows in a menu.
 - `depends`: these install first and your addon loads after them. An addon that overrides or extends another must depend on it. List `base`; list `web` when the addon ships kanban, pivot, graph or calendar views or list dashboards, which `web` owns (`sample_library` depends on both).
 - `data` files load in the listed order on install and upgrade (put access rows and groups first, then views, actions, menus). **A file that is not listed never loads.** A file listed twice loads twice. `demo` files load only when the database was created with demo data.
@@ -101,3 +102,5 @@ Publishing to a registry; operating a server (`erp db dump`, `restore`, `neutral
 - addons/acceptance_notes/manifest.toml
 - addons/acceptance_notes/src/lib.rs
 - addons/acceptance_notes/Cargo.toml
+- addons/sale/manifest.toml
+- crates/erp-modules/src/manifest.rs
