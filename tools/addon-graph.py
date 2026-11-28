@@ -675,7 +675,7 @@ class RustIndex:
 
     def collect(self, addon, f, text):
         attr = r"#\s*\[\s*(model|extend|methods)\s*\("
-        if "use " not in text and not re.search(attr, text):
+        if "use " not in text and "model_ref" not in text and not re.search(attr, text):
             return
         clean, skel = production_text(text)
         parts = f.relative_to(Path(self.g.addons[addon]["dir"]) / "src").with_suffix("").parts
@@ -693,6 +693,8 @@ class RustIndex:
                     self.reexports[addon, scope].append(path.split("::")[:-1])
                 imports[scope][alias] = path
                 self.imports[addon, scope, alias] = path
+        for m in re.finditer(r"\bmodel_ref\s*!\s*[(\[{]", skel):
+            self.model_ref(addon, f.as_posix(), module_at(m.start()), clean, skel, m)
         for m in re.finditer(attr, skel):
             scope = module_at(m.start())
             src = RustSource(addon, f.as_posix(), scope, clean, skel, imports[scope])
@@ -724,6 +726,16 @@ class RustIndex:
                 self.g.bad(src.path, ln, "missing literal model name or extension target")
                 continue
             self.declare(name, "defines", decl)
+
+    def model_ref(self, addon, path, scope, clean, skel, m):
+        """`model_ref!([attributes] [visibility] Name = "model" [{ fields }])` declares the type Name for that model."""
+        close = close_of(skel, m.end() - 1)
+        head = re.compile(r'(?:pub(?:\s*\([^)]*\))?\s+)?(\w+)\s*=\s*("(?:\\.|[^"\\])*")').match(clean, skip_attrs(skel, m.end()))
+        model = lit(head[2]) if head and head.end() <= close else None
+        if not model:
+            self.g.bad(path, lineno(clean, m.start()), "model_ref! without a type name and a literal model name")
+            return
+        self.types[head[1]].add((addon, scope, model))
 
     def declare(self, name, how, decl):
         src, ln, sm, kw = decl

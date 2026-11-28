@@ -14,7 +14,7 @@ Run `erpforall-addon-graph` from the project root. The script in the kit is `too
 5. Run `erpforall-addon-graph impact <changed file>...` from the same root to find affected models, references and addon packages. For addon changes, run addon lint on the affected addons and verify installation with the framework loader.
 6. Run `erpforall-addon-graph summary --json` for counts and the full list of parser diagnostics. Investigate ambiguous, external or unsupported Rust targets at the reported file and line before relying on a missing result.
 
-The index reads Rust declarations, TOML models, XML records, access CSVs and manifests. With the framework sources it also reads registry fields, module metadata, ORM registrations and core RPCs. Field lookups include inherited fields and use core declarations for audit fields on eligible models. Macro tracing supports local single-arm method templates with identifier arguments. Runtime overlays, database customizations and arbitrary Rust macro expansion require verification in the loaded registry.
+The index reads Rust declarations, TOML models, XML records, access CSVs and manifests. With the framework sources it also reads registry fields, module metadata, ORM registrations and core RPCs. Field lookups include inherited fields and use core declarations for audit fields on eligible models. Macro tracing supports local single-arm method templates with identifier arguments. A type declared with `erp_sdk::model_ref!` names a model that another addon declares: an `#[extend]`, `#[methods]` or `inherit` target of that type resolves to the model named in the macro, and the reference's field list is not indexed, because those fields belong to the referenced model. Runtime overlays, database customizations and arbitrary Rust macro expansion require verification in the loaded registry.
 
 Use `erpforall-addon-graph export` for sorted JSON nodes and edges. The kit includes a standalone addon example in `examples/graph/`.
 
@@ -27,6 +27,8 @@ Use `erpforall-addon-graph export` for sorted JSON nodes and edges. The kit incl
 - crates/erp-orm/src/records.rs
 - crates/erp-orm/src/dispatch.rs
 - crates/erp-orm/src/rpc/core.rs
+- crates/erp-macros/src/lib.rs
+- crates/erp-macros/src/model_ref.rs
 - addons/base/src/res_users.rs
 - addons/account/src/reconcile/guards.rs
 - addons/sample_library/manifest.toml
