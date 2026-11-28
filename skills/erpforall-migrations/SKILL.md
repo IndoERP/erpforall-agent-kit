@@ -63,7 +63,20 @@ my_addon/
 
 - Scripts execute inside the upgrade transaction. Starting a statement with `BEGIN`, `START`, `COMMIT`, `END`, `ROLLBACK`, `ABORT`, `SAVEPOINT`, `RELEASE`, `PREPARE TRANSACTION` or `BEGIN ATOMIC` is refused (`Error::MigrationSqlRefused`). Write function bodies with dollar quoting, not `BEGIN ATOMIC`.
 - Never commit, roll back, or open a transaction inside a Rust migration either.
-- If old writable records become `noupdate`, protect their external IDs in a **`pre`** migration before upgrade data files overwrite them.
+- If old writable records become `noupdate`, protect their external IDs in a **`pre`** migration before upgrade data files overwrite them: set `noupdate = true` on their `ir_model_data` rows, as `protect_base_1_1_catalogs` in `addons/base/src/migrations.rs` does. This is not the data-file attribute `protect` (skill `erpforall-data-files`); an external id protected with that attribute refuses this change.
+
+## Steps an upgrade must not miss (`required_migrations`)
+
+An upgrade runs the migrations it finds in the addon's native code and source; a script that is not there is simply not run. List a step the release cannot do without in the manifest, and the upgrade stops by name instead. From `sale`:
+
+```toml
+version = "1.13.0"
+required_migrations = ["migrations/1.13/post-backfill-line-order-date.sql"]
+```
+
+- Each entry is `migrations/<version>/<stage>-<name>.sql` (stage `pre`, `post` or `end`, a non-empty name). Any other form, or one step listed twice (`1.1` and `20.0.1.1` are one version), refuses the manifest (`invalid required migration ...`, `duplicate required migration ...`).
+- When the upgrade selects that version, exactly one step must provide the entry: the SQL script at that path, or a native migration with the same version, stage and name (`migrations/1.1/post-backfill.sql` is also provided by a native migration named `backfill` for `1.1` at `post`). With none, the upgrade stops: `Module 'sale': required migration 'post-backfill-line-order-date' for version 1.13.0 is missing from <source>; provide the SQL script or a matching native migration`. Two providers stop it as `implemented twice`.
+- Installs and reinits run no migrations, so the list is checked only on upgrade.
 
 ## Changing shipped `noupdate` records
 
@@ -116,3 +129,11 @@ Details of moving a Settings entry to a system parameter (`settings.md`), multi-
 - crates/erp-cli/tests/account_off_balance_guard.rs
 - crates/erp-cli/tests/fixtures/account_reporting_previous/README.md
 - crates/erp-cli/tests/fixtures/account_reporting_previous/1.13.0/account_reporting/manifest.toml
+- crates/erp-modules/src/manifest.rs
+- crates/erp-modules/src/migrations.rs
+- crates/erp-modules/src/system.rs
+- crates/erp-modules/src/error.rs
+- addons/sale/manifest.toml
+- addons/sale/migrations/1.13/post-backfill-line-order-date.sql
+- crates/erp-modules/tests/data_protection_specs.rs
+- crates/erp-data/src/protection.rs

@@ -22,7 +22,7 @@ Root is `<erp>` (legacy `<odoo>`, `<openerp>`, `<data>` still read). Inside: `re
 </erp>
 ```
 
-- A typo (`<feild>`, `modle=`) stops the file: only the documented elements and attributes are allowed. `<record>` takes `id`, `model`, `forcecreate`, `uid`, `context`.
+- A typo (`<feild>`, `modle=`) stops the file: only the documented elements and attributes are allowed. `<record>` takes `id`, `model`, `forcecreate`, `protect` (below), `uid`, `context`.
 - One value source per field: `ref="x"`, `eval="..."`, `search="[domain]"` (with `model=` / `use=`), or text with an optional `type` (`int`, `float`, `xml`, `html`, `list`, `tuple`, `bytes` with `file=`, `file`). Put view architectures in `type="xml"` and HTML in `type="html"`; markup in an untyped field is refused.
 - External ids: `name` or `module.name`, at most one dot. `ref="x"` must already be defined (an earlier record or file, or a dependency's id); an unresolved ref fails the load.
 - Booleans (`noupdate`, `active` on menus): `1/0`, `true/false`, `yes/no`, `on/off`; anything else fails. On `<template>`/`<asset>`, `active` must be exactly `True` or `False`.
@@ -42,6 +42,25 @@ Root is `<erp>` (legacy `<odoo>`, `<openerp>`, `<data>` still read). Inside: `re
 ## noupdate and upgrades
 
 Install writes every record. An upgrade leaves `noupdate` records alone (a record the user deleted is created again unless `forcecreate="0"`). At the end of an upgrade, records of the module whose external ids the data no longer names are deleted. Mark default data `<erp noupdate="1">` (or `# noupdate: 1` as the first CSV line) so tenants' edits survive upgrades.
+
+## Protected records (`protect`)
+
+`protect="1"` on a `<record>` keeps that record and its external id from being deleted or rebound while your addon is installed. `mail` protects the generic message subtypes every thread uses:
+
+```xml
+<erp noupdate="1">
+    <record id="mt_comment" model="mail.message.subtype" protect="1">
+        <field name="name">Messages</field>
+        <field name="sequence" eval="0"/>
+        <field name="track_recipients" eval="True"/>
+    </record>
+</erp>
+```
+
+- Deleting the record, or a record whose deletion would cascade to it, fails for every user, the superuser included: `An addon protects this record from deletion or external ID changes.` So does deleting its `ir_model_data` row or changing that row's `noupdate`. Edits to its fields are not blocked (`mail` keeps a `write` override for the subtype fields other apps rely on).
+- The record needs an `id` your addon owns (`Addon 'x' can only change protection on external IDs it owns.`) and a regular model (not abstract or transient) stored in an ordinary, non-partitioned table (`Model 'x' does not support addon record protection.`). CSV rows cannot set it.
+- An upgrade applies `protect` even inside a `noupdate` block, where the values stay as they are. `protect="0"` releases it; a record dropped from your data is released before the end-of-upgrade cleanup deletes it; uninstalling your addon releases its records. An uninstall that would delete a record another installed addon protects is refused.
+- When `protect` replaces an `unlink` override that refused the delete, keep that check for databases that have not loaded the declaration yet, as `mail` does with `erp_sdk::load_state::protection_declarations_loaded(tx, "mail", "mail.message.subtype")` (`addons/mail/src/subtype.rs`).
 
 ## CSV
 
@@ -73,3 +92,17 @@ The framework's own base addons ship default records for every model they define
 - addons/uom/data/uom_data.xml
 - addons/hr/demo/hr_demo.xml
 - addons/purchase/demo/purchase_demo.xml
+- crates/erp-data/src/xml/convert.rs
+- crates/erp-data/src/csv.rs
+- crates/erp-data/src/load/record.rs
+- crates/erp-data/src/load/batch.rs
+- crates/erp-data/src/model_data.rs
+- crates/erp-data/src/protection.rs
+- crates/erp-data/src/load/process_end.rs
+- crates/erp-data/src/load/purge.rs
+- crates/erp-registry/src/spec.rs
+- crates/erp-orm/src/dberror.rs
+- crates/erp-modules/tests/data_protection_specs.rs
+- crates/erp-sdk/src/native.rs
+- addons/mail/data/mail_message_subtype_data.xml
+- addons/mail/src/subtype.rs

@@ -21,7 +21,39 @@ type = "char"
 string = "Nickname"
 ```
 
-Native: `#[extend(Book)] pub struct BookIsbn { #[field(char, size = 13)] pub isbn: Option<Arc<str>>, }` in a crate that depends on the owner's crate; override methods with `#[method(override)]` and `sup: Super`. With `extend`, the model keeps the kind (abstract, transient) of the model it extends. Redefining a field merges attributes.
+Native: `#[extend(Book)] pub struct BookIsbn { #[field(char, size = 13)] pub isbn: Option<Arc<str>>, }` in a crate that depends on the owner's crate; override methods with `#[method(override)]` and `sup: Super`. With `extend`, the model keeps the kind (abstract, transient) of the model it extends (not for a `model_ref!` type, see below). Redefining a field merges attributes.
+
+Native, without the owner's crate: name the model with `erp_sdk::model_ref!`, so your crate can depend on `erp-sdk` alone; the owner stays in `depends` of `manifest.toml` and `addon!`. `crm`, `sale_crm`, `approvals` and `web_map` work this way. The macro names a model another addon declares, natively or in a data-only addon's `models/*.toml`. Condensed from `crm`:
+
+```rust
+erp_sdk::model_ref!(pub Partner = "res.partner" { email: Option<Arc<str>>, phone: Option<Arc<str>> });
+
+#[extend(Partner, addon = "crm")]
+pub struct PartnerMatching {
+    #[field(char, compute = "_compute_crm_match_keys", store = true, index = "btree_not_null", string = "CRM Email Match")]
+    pub crm_email_key: Option<Arc<str>>,
+    #[field(char, compute = "_compute_crm_match_keys", store = true, index = "btree_not_null", string = "CRM Phone Match")]
+    pub crm_phone_key: Option<Arc<str>>,
+}
+
+#[methods(Partner, addon = "crm")]
+impl PartnerMatching {
+    #[compute(depends = ["email","phone"])]
+    fn _compute_crm_match_keys(batch: &mut Batch<'_, Partner>) -> Result<()> {
+        for i in batch.indices() {
+            let email = batch.get(i, Partner::EMAIL)?;
+            let phone = batch.get(i, Partner::PHONE)?;
+            batch.set(i, Self::CRM_EMAIL_KEY, email_key(email.as_deref()))?; // email_key, phone_key: helpers in the same file
+            batch.set(i, Self::CRM_PHONE_KEY, phone_key(phone.as_deref()))?;
+        }
+        Ok(())
+    }
+}
+```
+
+- `model_ref!(pub Name = "model.name")` alone gives the type. Add `{ field: Type, ... }` only for the owner's fields you read or write; each becomes a handle `Name::FIELD`. The type follows the field kind, for example `Option<Arc<str>>` (char, text, html, selection), `bool`, `i32`, `Decimal` (float, monetary), `Option<Date>`, `Option<RecId>` or `Many2one<C>` (many2one), `X2many<C>` (one2many, many2many); another type, or a field named twice, does not compile. Your own fields go in `#[extend]`.
+- Pass the type to `#[extend(...)]` and `#[methods(...)]`. `addon = "<your addon>"` names your addon (the one that owns the extension; default: the crate's `addon!`); the shipped addons write it. The type also works as an `inherit` parent of your own model: `crm.lead` inherits `mail.thread` and `mail.activity.mixin` this way (`addons/crm/src/lead.rs`).
+- An `#[extend]` of a model that is not in the registry stops the install: `Model '<name>' does not exist in registry.` The field list is checked only for WebAssembly packages, whenever the registry they run in is built (install, upgrade, server start; skill `erpforall-wasm-addons`); in a native addon a handle naming a field the model lacks fails when it is read: `Invalid field '<name>' on '<model>'`.
 
 Fields added to a model get columns at install and upgrade. A required field needs a default when the table already has rows, or the schema update stops and changes nothing.
 
@@ -69,6 +101,8 @@ Overrides run newest first in load order (dependency depth, then name); several 
 
 Replacement values and callbacks for selection cleanup (the lower-level registry API of `cross-addon-extension.md`), extending a table that already holds many rows (`models.md`, "Extending a table that already holds many rows"), custom `x_` fields created at runtime for one database (`cross-addon-extension.md`).
 
+Also not covered: extending an abstract or transient model through a `model_ref!` type (the type declares a regular model, `#[extend]` takes that kind by default, and the registry refuses an extension that changes a model's kind: `check_extension` in `crates/erp-registry/src/compose.rs`).
+
 ## Sources
 
 - docs/addon-guide/cross-addon-extension.md
@@ -78,3 +112,22 @@ Replacement values and callbacks for selection cleanup (the lower-level registry
 - docs/addon-guide/two-addon-tutorial.md
 - addons/base/data/partner_views.xml
 - addons/contacts/views/contacts_views.xml
+- crates/erp-macros/src/lib.rs
+- crates/erp-macros/src/model_ref.rs
+- crates/erp-macros/src/model.rs
+- crates/erp-fields/src/cell.rs
+- crates/erp-orm/src/typed_rel.rs
+- crates/erp-orm/src/read.rs
+- crates/erp-registry/src/compose.rs
+- crates/erp-modules/src/package_runtime.rs
+- crates/erp-modules/src/system.rs
+- crates/erp-modules/src/wasm_lifecycle.rs
+- addons/crm/src/qualification.rs
+- addons/crm/src/lead.rs
+- addons/crm/src/lib.rs
+- addons/crm/manifest.toml
+- addons/crm/Cargo.toml
+- addons/web_map/src/lib.rs
+- addons/approvals/src/configuration.rs
+- crates/erp-sdk/src/native.rs
+- addons/sale_crm/src/lib.rs

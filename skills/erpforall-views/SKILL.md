@@ -204,6 +204,28 @@ A `<searchpanel>` inside `<search>` adds a sidebar of filter sections to the lis
 - `<activity avatar_field="image_128">` with `<field>` children: one row per record, one column per activity type; takes only `string` and `avatar_field`. The model must carry activities (skill `erpforall-chatter`).
 - List the type in the action: `<field name="view_mode">kanban,list,hierarchy,activity,graph,pivot,form</field>`.
 
+## Map view (`web_map`)
+
+The `map` view type belongs to the optional addon `web_map`: it marks records at a stored latitude and longitude on a world map drawn locally in the browser. List `web_map` in `depends`; otherwise a view or action of your addon that uses `map` is refused at install (`View-type key "map" belongs to addon "web_map", which is not in the installed dependency closure of addon "..."`; a view whose arch root is `<map>` gets `Invalid view type: 'map'` instead when `web_map` is not installed). `web_map` itself adds `map_located`, `map_latitude` and `map_longitude` to `res.partner` and ships this view and action:
+
+```xml
+<record id="partner_map" model="ir.ui.view">
+    <field name="name">res.partner.map</field>
+    <field name="model">res.partner</field>
+    <field name="arch" type="xml"><map latitude="map_latitude" longitude="map_longitude"/></field>
+</record>
+<record id="contact_map_action" model="ir.actions.act_window">
+    <field name="name">Contact Map</field>
+    <field name="res_model">res.partner</field>
+    <field name="view_mode">map,form</field>
+    <field name="domain">[('map_located', '=', True)]</field>
+</record>
+```
+
+- `<map>` takes `latitude` and `longitude`, two different stored `float` fields of the view's model, and optionally `string`; no other attribute and no children. These rules are checked when the view is requested (`get_views`), not when the data file loads: `Map requires 'latitude'.`, `Map latitude 'x' must be a stored float field.`, `Latitude and longitude must use distinct fields.`, `Unsupported map attribute 'x'.`, `A map needs one <map> root with no children.`
+- Put `map` first in `view_mode` to open the action on the map. With a form view in the action, clicking a marker or a name opens the record.
+- The map reads at most 80 records (the action's domain, the search and record rules apply) and says when more match. A marker is drawn only for a latitude between -90 and 90 and a longitude between -180 and 180. Zero is a valid coordinate: `web_map` keeps contacts without coordinates off its map with the `map_located` boolean in the action's `domain`.
+
 ## Not covered here
 
 The full attribute and refusal tables of kanban, pivot, graph and calendar views (`kanban-view.md`, `pivot-view.md`, `graph-view.md`, `calendar-view.md`); gantt and other view types; the form's visual layout rules (`views.md`, "Form header band and field presentation"); `get_views` wire format; custom view types.
@@ -243,3 +265,17 @@ The full attribute and refusal tables of kanban, pivot, graph and calendar views
 - addons/hr/views/hr_config_views.xml
 - addons/account/views/account_batch_payment_views.xml
 - addons/account/views/account_journal_views.xml
+- addons/web_map/manifest.toml
+- addons/web_map/src/lib.rs
+- addons/web_map/views/map.xml
+- addons/web/src/metadata.rs
+- addons/web/static/src/client/map-view.ts
+- addons/web/static/src/client/app.ts
+- addons/web/static/src/client/metadata.ts
+- crates/erp-views/src/registry.rs
+- crates/erp-views/src/view_type_publication.rs
+- crates/erp-views/src/record.rs
+- addons/base/src/ir_ui_view/type_admission.rs
+- addons/base/src/ir_ui_view/mod.rs
+- addons/base/src/ir_actions/window.rs
+- docs/development.md
