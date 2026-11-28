@@ -350,6 +350,142 @@ static INIT: MethodImpl = MethodImpl { addon: "base", model: "base", method: "in
         self.assertEqual(cli("context", "res.users.login")[1]["results"][0]["item"], "field res.users.login")
 
 
+    def test_model_ref_types_resolve_extensions_methods_and_inherit(self):
+        self.put("addons/shop/models/10_shop.toml", """[[model]]
+name = "shop.order"
+
+[[model.field]]
+name = "state"
+type = "char"
+
+[[model]]
+name = "shop.customer"
+
+[[model]]
+name = "shop.tag"
+""")
+        self.put("addons/acme/manifest.toml", 'depends = ["shop"]')
+        self.put("addons/acme/src/lib.rs", """use erp_sdk::prelude::*;
+use erp_sdk::model_ref;
+erp_sdk::model_ref!(pub Order = "shop.order" { state: Option<Arc<str>> });
+erp_sdk::model_ref!(Customer = "shop.customer");
+model_ref! {
+    /// Tags, declared by the data-only addon `shop`.
+    #[allow(dead_code)]
+    pub(crate) Tag = "shop.tag" {}
+}
+mod refs;
+mod sales;
+pub use refs::Deep;
+#[extend(Order)]
+pub struct OrderExtra {
+    #[field(char, string = "Channel")]
+    pub channel: Option<Arc<str>>,
+}
+#[methods(Order)]
+impl OrderExtra {
+    #[rpc(effect = write)]
+    async fn action_route(this: &RecordSet<Order>) -> Result<()> { Ok(()) }
+}
+#[model(name = "acme.note", inherit = [Tag])]
+pub struct Note {}
+""")
+        self.put("addons/acme/src/refs.rs", 'erp_sdk::model_ref!(pub Deep = "shop.order");\n')
+        self.put("addons/acme/src/sales.rs", """use crate::{Customer, Order as Sold};
+#[extend(Customer)]
+pub struct CustomerExtra {
+    #[field(integer)]
+    pub order_total: i32,
+}
+#[extend(Sold)]
+pub struct SoldExtra {
+    #[field(boolean)]
+    pub routed: bool,
+}
+""")
+        self.put("addons/routing/manifest.toml", 'depends = ["acme"]')
+        self.put("addons/routing/src/lib.rs", """use erp_addon_acme::Deep;
+#[extend(Deep)]
+pub struct Lane {
+    #[field(char)]
+    pub lane: Option<Arc<str>>,
+}
+""")
+        g = graph.build([self.addons])
+        self.assertEqual(g.unparsed, [])
+        self.assertEqual(set(g.models), {"shop.order", "shop.customer", "shop.tag", "acme.note"})
+        order = g.models["shop.order"]
+        self.assertEqual(sorted((a, h, Path(p).name, ln) for a, h, p, ln in order["decls"]),
+                         [("acme", "extends", "lib.rs", 13), ("acme", "extends", "sales.rs", 7),
+                          ("routing", "extends", "lib.rs", 2), ("shop", "defines", "10_shop.toml", 1)])
+        # the reference's field list names shop's `state`; it neither adds nor re-attributes a field
+        self.assertEqual({k: (v["addon"], v["line"]) for k, v in order["fields"].items()},
+                         {"state": ("shop", 4), "channel": ("acme", 15), "routed": ("acme", 9), "lane": ("routing", 4)})
+        source, = order["methods"]["action_route"]["sources"]
+        self.assertEqual((source["addon"], Path(source["path"]).name, source["line"], source["rpc"]), ("acme", "lib.rs", 20, True))
+        self.assertIn("order_total", g.models["shop.customer"]["fields"])
+        self.assertIn("shop.tag", g.models["acme.note"]["inherits"])
+
+    def test_model_ref_scoping_and_negative_diagnostics(self):
+        self.put("addons/shop/models/10_shop.toml", '[[model]]\nname = "shop.order"\n\n[[model]]\nname = "shop.customer"\n')
+        self.put("addons/acme/manifest.toml", 'depends = ["shop"]')
+        self.put("addons/acme/src/lib.rs", """use erp_sdk::prelude::*;
+mod left {
+    erp_sdk::model_ref!(pub Local = "shop.order");
+    #[extend(Local)] pub struct LeftExtra { #[field(char)] pub left_code: Option<Arc<str>> }
+}
+mod right {
+    erp_sdk::model_ref!(pub Local = "shop.customer");
+    #[extend(Local)] pub struct RightExtra { #[field(char)] pub right_code: Option<Arc<str>> }
+}
+mod elsewhere {
+    #[extend(Local)] pub struct Guess {}
+}
+// erp_sdk::model_ref!(Ghost = "ghost.model");
+const NOTE: &str = "erp_sdk::model_ref!(Ghost = \\"ghost.model\\")";
+#[extend(Ghost)] pub struct Haunted {}
+erp_sdk::model_ref!(pub Named = MODEL_NAME);
+erp_sdk::model_ref!(pub Partner = "res.partner");
+#[extend(Partner)] pub struct Nickname { #[field(char)] pub nickname: Option<Arc<str>> }
+#[cfg(test)]
+mod tests {
+    erp_sdk::model_ref!(Fake = "fake.model");
+}
+#[extend(Fake)] pub struct Faked {}
+""")
+        g = graph.build([self.addons])
+        self.assertIn("left_code", g.models["shop.order"]["fields"])
+        self.assertIn("right_code", g.models["shop.customer"]["fields"])
+        self.assertNotIn("right_code", g.models["shop.order"]["fields"])
+        # the literal names the model even when no indexed addon declares it
+        self.assertEqual([(a, h, ln) for a, h, _, ln in g.models["res.partner"]["decls"]], [("acme", "extends", 18)])
+        self.assertNotIn("fake.model", g.models)
+        self.assertEqual(sorted((ln, why) for _, ln, why in g.unparsed), [
+            (11, "#[extend] target type `Local` is ambiguous: shop.customer, shop.order"),
+            (15, "#[extend] target type `Ghost` is unresolved"),
+            (16, "model_ref! without a type name and a literal model name"),
+            (23, "#[extend] target type `Fake` is unresolved"),
+        ])
+
+
+    def test_model_ref_in_raw_strings_and_block_comments_is_not_a_type(self):
+        self.put("addons/acme/manifest.toml", 'depends = ["shop"]')
+        self.put("addons/acme/src/lib.rs", """use erp_sdk::prelude::*;
+const RAW: &str = r#"erp_sdk::model_ref!(pub Raw = "raw.model");"#;
+/* erp_sdk::model_ref!(pub Block = "block.model");
+   model_ref! { Nested = "nested.model" } */
+#[extend(Raw)] pub struct RawExtra {}
+#[extend(Block)] pub struct BlockExtra {}
+#[extend(Nested)] pub struct NestedExtra {}
+""")
+        g = graph.build([self.addons])
+        self.assertFalse({"raw.model", "block.model", "nested.model"} & set(g.models))
+        self.assertEqual(sorted((ln, why) for _, ln, why in g.unparsed), [
+            (5, "#[extend] target type `Raw` is unresolved"),
+            (6, "#[extend] target type `Block` is unresolved"),
+            (7, "#[extend] target type `Nested` is unresolved"),
+        ])
+
 class TomlTests(unittest.TestCase):
     def test_subset_reader_matches_tomllib_and_fails_loudly(self):
         doc = 'a = "x"\nn = [1, 2.5, true]\nt = { k = "v" }\n[[m]]\nname = "one"\n[m.s]\nz = 1\n'
