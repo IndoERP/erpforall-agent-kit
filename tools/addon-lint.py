@@ -7,21 +7,28 @@ installed. It does not replace installing the addon: the framework's loader is t
 Checks (E = error, W = warning):
   manifest   manifest.toml parses; unknown keys (E); data/demo entries exist, are inside the addon,
              are .xml/.csv, are not listed twice (W); shipped files in data/ security/ views/ demo/ that
-             the manifest does not list (E); depends lacks "base" (W); non-data-only files in an addon
-             without Cargo.toml (W).
+             the manifest does not list (E; W for a .csv whose header has no id column and whose name is
+             not a model); depends lacks "base" (W); in an addon without Cargo.toml: files the data-only
+             allowlist refuses and native hooks (W).
   models     models/*.toml keys and types as documented for data-only addons (E).
   access     security/ir.access.csv header, column count per row, operation letters (E),
              duplicate ids (E), model references that the addon does not define (E).
   xml        well-formed, no DOCTYPE, root element <erp> (legacy <odoo>/<openerp>/<data> W), only the
              documented elements and <record> attributes (E).
   ids        ref="..." / ref('...') / menu action= used before the record is defined in this addon (E);
-             references to other modules that are not in depends (W).
+             an id reused for another model (E); an id defined twice for the same model (W), except an
+             update: a <record> after a <menuitem> or a CSV row, or a demo file after a data file;
+             references to modules outside depends and their dependencies (W).
   views      view `model` / action `res_model` not defined by the addon or (when the dependencies can
-             be found with --addons-path) by its dependencies (E, or W when unverifiable); list/form/
-             search root tag; translated attributes used as inheritance selectors (E); fields used by a
-             view of a locally declared model that the model does not declare (W).
-  native     for an addon with Cargo.toml: erp_sdk::addon!(name, depends) matches the directory and the
-             manifest (W).
+             be found with --addons-path) by its dependencies (E, or W when unverifiable); view root
+             types and the addon that publishes each one (E, or W when dependencies are not found);
+             translated attributes used as inheritance
+             selectors (E); fields used by a view of a locally declared model that the model does not
+             declare (W).
+  native     for an addon with Cargo.toml: erp-* crates other than erp-sdk and erp-addon-* in any
+             dependency table, target-specific ones included (E; erp-testkit is allowed in
+             [dev-dependencies]), as scripts/check-layers.py rule 1 with its scoped exceptions;
+             erp_sdk::addon!(name, depends) matches the directory and the manifest (W).
 
 Usage: addon-lint.py [--addons-path DIR]... [--strict] <addon-dir>
 Exit status: 0 no errors, 1 errors (or warnings with --strict), 2 usage error.
@@ -267,10 +274,13 @@ def toml_loads(text: str) -> dict:
         raise TomlError(str(e)) from e
 
 
+# crates/erp-modules/src/manifest.rs RawManifest (deny_unknown_fields). post_load is read there but refused
+# ("post_load is not supported"), so it stays unknown here.
 MANIFEST_KEYS = {
-    "name", "summary", "description", "version", "license", "author", "category", "application",
-    "depends", "data", "demo", "auto_install", "countries", "excludes", "installable", "icon",
-    "pre_init_hook", "post_init_hook", "uninstall_hook", "exact_only", "extra",
+    "name", "technical_name", "summary", "description", "version", "license", "author", "website",
+    "category", "sequence", "application", "depends", "data", "demo", "required_migrations",
+    "auto_install", "countries", "excludes", "installable", "icon", "pre_init_hook", "post_init_hook",
+    "uninstall_hook", "exact_only", "external_dependencies", "wasm", "extra",
 }
 MODEL_KEYS = {"name", "extend", "inherit", "description", "order", "rec_name", "table", "transient",
               "abstract", "field", "company_access", "audit_reads", "transient_max_age_seconds",
@@ -286,8 +296,22 @@ ROOTS_OK = {"erp"}
 ROOTS_LEGACY = {"odoo", "openerp", "data"}
 CONTAINERS = {"erp", "odoo", "openerp", "data"}
 TOP_ELEMENTS = {"record", "template", "asset", "menuitem", "delete", "function"}
-RECORD_ATTRS = {"id", "model", "forcecreate", "uid", "context"}  # data-files.md error example
-VIEW_ROOTS = {"list", "form", "search", "kanban", "pivot", "graph", "calendar"}
+RECORD_ATTRS = ("id", "model", "forcecreate", "protect", "uid", "context")  # crates/erp-data/src/xml/convert.rs
+# View types admitted for module data (addons/base/src/ir_ui_view/type_admission.rs,
+# crates/erp-views/src/view_type_publication.rs require_key_for): list, form and search always, any other
+# only when its owner addon is a dependency. Owners: crates/erp-views/src/registry.rs; published by
+# addons/web/src/lib.rs view_type_contributions and addons/web_map/src/lib.rs.
+CORE_VIEW_ROOTS = {"list", "form", "search"}
+VIEW_TYPE_OWNERS = {"kanban": "web", "graph": "web", "pivot": "web", "calendar": "web",
+                    "hierarchy": "web", "activity": "web", "map": "web_map"}
+# Addons every registry links without a folder: base_data declares ir.model.data
+# (crates/erp-data/src/model_data.rs ADDON, added by compose in crates/erp-modules/src/system.rs).
+CODE_DECLARED_ADDONS = {"base_data"}
+# Scoped exceptions of rule 1 in the framework's scripts/check-layers.py:
+# (addon directory, Cargo package, dependency, section).
+LAYER_EXCEPTIONS = {("uom", "erp-addon-uom", "erp-modules", "dependencies")}
+DATA_ONLY_HOOKS = ("pre_init_hook", "post_init_hook", "uninstall_hook")  # system.rs data_only_refusal
+README_SUFFIXES = {"", ".md", ".rst", ".txt"}  # system.rs check_addon_dir: README files, top level only
 TRANSLATED_ATTRS = ("string", "help", "placeholder", "confirm", "title")
 POSITIONS = {"inside", "after", "before", "replace", "attributes", "move"}
 BUILTIN_FIELDS = {"id", "display_name", "create_uid", "create_date", "write_uid", "write_date"}
@@ -365,6 +389,37 @@ def tech(model: str) -> str:
     return model.replace(".", "_")
 
 
+@dataclass
+class Definition:
+    """One definition of a local id: element kind, the model the loader binds, manifest list, file, line."""
+    kind: str  # record, menuitem, template, asset or csv
+    model: str
+    part: str  # data or demo
+    file: str  # path relative to the addon
+    line: int | None
+
+
+def csv_model(filename: str) -> str:
+    """Model of a CSV data file: the name without extension, up to the first '-' (crates/erp-data/src/csv.rs)."""
+    return Path(filename).stem.split("-", 1)[0]
+
+
+def csv_header_lacks_id(path: Path) -> bool:
+    """True when the header (first line that is not blank or a '#' directive) is readable and has no id column."""
+    try:
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return False
+    for line in text.lstrip("\ufeff").splitlines():
+        if line.strip() and not line.lstrip().startswith("#"):
+            return "id" not in next(csv.reader([line]))
+    return False
+
+
+def is_readme(f: Path) -> bool:
+    return f.name.startswith("README") and f.suffix in README_SUFFIXES
+
+
 class Linter:
     def __init__(self, addon: Path, addons_paths: list[Path]):
         self.dir = addon.resolve()
@@ -376,7 +431,11 @@ class Linter:
         self.defined: dict[str, tuple[str, int | None]] = {}  # local id -> (file, line)
         self.defined_order: list[str] = []
         self.model_refs: list[tuple[str, str, int | None]] = []  # (model, file, line)
-        self.ext_modules_used: dict[str, tuple[str, int | None]] = {}
+        self.ext_modules_used: dict[str, tuple[Path, int | None]] = {}
+        self.definitions: dict[str, list[Definition]] = {}
+        self.part = "data"  # manifest list of the file being read
+        self._closure_cache: tuple[set[str], list[str]] | None = None
+        self.unlisted_csv: list[tuple[Path, str, str]] = []  # (file, rel, manifest list): header has no id
 
     # -- helpers --------------------------------------------------------------------------
     def add(self, level: str, path: Path | str, line: int | None, msg: str) -> None:
@@ -437,9 +496,17 @@ class Linter:
             for f in sorted(d.rglob("*")):
                 if f.is_file() and f.suffix.lower() in (".xml", ".csv"):
                     rel = f.relative_to(self.dir).as_posix()
-                    if rel not in listed:
+                    if rel in listed:
+                        continue
+                    if f.suffix.lower() == ".csv" and csv_header_lacks_id(f):
+                        self.unlisted_csv.append((f, rel, key))  # graded once the models are known
+                    else:
                         self.add("E", f, None, f"{rel} is not listed in manifest {key} (it would never load)")
         if not self.native:
+            for hook in DATA_ONLY_HOOKS:
+                if hook in self.manifest:
+                    self.add("W", mpath, None, f"manifest.toml declares {hook}: a hook needs native code, "
+                                               "so the addon would not be offered as a data-only addon")
             allowed_dirs = {"models", "views", "data", "demo", "security"}
             for f in sorted(self.dir.rglob("*")):
                 rel = f.relative_to(self.dir)
@@ -447,12 +514,27 @@ class Linter:
                     self.add("W", f, None, "symlink: the addon would not be offered as a data-only addon")
                 elif f.is_file() and len(rel.parts) > 1 and rel.parts[0] in allowed_dirs:
                     ok = f.suffix.lower() in (".xml", ".csv") or (rel.parts[0] == "models" and f.suffix == ".toml")
-                    if not ok and not f.name.upper().startswith("README"):
+                    if not ok:
                         self.add("W", f, None, "file kind not allowed in a data-only addon")
-                elif f.is_file() and len(rel.parts) == 1 and f.name != "manifest.toml" and not f.name.upper().startswith("README"):
+                elif f.is_file() and len(rel.parts) == 1 and f.name != "manifest.toml" and not is_readme(f):
                     self.add("W", f, None, "file kind not allowed in a data-only addon")
                 elif f.is_file() and len(rel.parts) > 1 and rel.parts[0] not in allowed_dirs:
                     self.add("W", f, None, f"{rel.parts[0]}/ is not a data-only addon folder (static/, migrations/, ... need a native addon)")
+
+    def check_unlisted_csv(self) -> None:
+        """An unlisted CSV without id column: a data file when its name is a model (the loader reads it on first
+        install and skips it only on upgrade, crates/erp-data/src/csv.rs), otherwise possibly not a data file."""
+        if not self.unlisted_csv:
+            return
+        models = {m for m in self.local_models if not m.startswith("?")} | self._dependency_models()[0]
+        for f, rel, key in self.unlisted_csv:
+            model = csv_model(f.name)
+            if "." in model or model in models:
+                self.add("E", f, None, f"{rel} is not listed in manifest {key} (it would never load)")
+            else:
+                self.add("W", f, None, f"{rel} is not listed in manifest {key}, so it is never loaded; its header has no "
+                                       f"'id' column and its name is not a known model, so it may not be a data file "
+                                       f"(ignore this when code reads it, for example a file the binary embeds)")
 
     # -- models ---------------------------------------------------------------------------
     def check_models(self) -> None:
@@ -573,7 +655,7 @@ class Linter:
                 if rid in seen:
                     self.add("E", p, n, f"duplicate id {rid!r}")
                 seen.add(rid)
-                self._define(rid, p, n)
+                self._define(rid, p, n, "csv", csv_model(p.name))
             if is_access and op_col is not None:
                 op = row[op_col]
                 if not re.fullmatch(r"c?r?u?d?", op) or not op:
@@ -610,14 +692,31 @@ class Linter:
             return
         self._walk(root, p)
 
-    def _define(self, rid: str, p: Path, line: int | None) -> None:
+    def _define(self, rid: str, p: Path, line: int | None, kind: str, model: str) -> None:
         mod, _, name = rid.rpartition(".")
         if mod and mod != self.name:
             return  # updates another module's record
-        if name in self.defined:
-            first = self.defined[name]
-            self.add("W", p, line, f"id {name!r} defined again (first in {first[0]}:{first[1]})")
+        # A second definition writes over the first (crates/erp-data/src/load/batch.rs, model_data.rs
+        # load_records), unless the id is bound to another model, which the loader refuses.
+        here = Definition(kind, model, self.part, p.relative_to(self.dir).as_posix(), line)
+        prior = self.definitions.get(name)
+        if prior:
+            first = prior[0]
+            if model and first.model and model != first.model:
+                self.add("E", p, line, f"id {name!r} is already used for model {first.model} ({first.file}:{first.line}); "
+                                       f"the loader refuses to reuse it for model {model}")
+            else:
+                # Updates, not redefinitions: a demo file adjusting a data record, and a <record> completing a
+                # <menuitem> (a nested menuitem may not carry web_icon, crates/erp-data/src/xml/convert.rs) or a
+                # CSV row. A <record> that repeats a whole CSV row is not told apart from one that updates it.
+                def updates(d: Definition) -> bool:
+                    return (d.part == "data" and self.part == "demo") or (kind == "record" and d.kind in ("menuitem", "csv"))
+                again = next((d for d in prior if not updates(d)), None)
+                if again:
+                    self.add("W", p, line, f"id {name!r} defined again (first in {again.file}:{again.line})")
+            prior.append(here)
             return
+        self.definitions[name] = [here]
         self.defined[name] = (p.name, line)
         self.defined_order.append(name)
 
@@ -632,7 +731,10 @@ class Linter:
                 self._menuitem(el, p)
             elif tag in ("template", "asset"):
                 if el.get("id"):
-                    self._define(el.get("id"), p, el.lineno)
+                    # crates/erp-data/src/load/template.rs (theme_* addons use theme.ir.ui.view), load/dispatch.rs
+                    model = "ir.asset" if tag == "asset" else \
+                        "theme.ir.ui.view" if self.name.startswith("theme_") else "ir.ui.view"
+                    self._define(el.get("id"), p, el.lineno, tag, model)
             elif tag in TOP_ELEMENTS:
                 pass
             else:
@@ -641,7 +743,7 @@ class Linter:
     def _record(self, el: _El, p: Path) -> None:
         for a in el.attrib:
             if a not in RECORD_ATTRS:
-                self.add("E", p, el.lineno, f"unknown attribute {a!r} on <record>; allowed: id, model, forcecreate, uid, context")
+                self.add("E", p, el.lineno, f"unknown attribute {a!r} on <record>; allowed: {', '.join(RECORD_ATTRS)}")
         model = el.get("model")
         if not model:
             self.add("E", p, el.lineno, "<record> without model")
@@ -656,7 +758,7 @@ class Linter:
             if ch.tag == "field":
                 self._field_refs(ch, p)
         if el.get("id"):
-            self._define(el.get("id"), p, el.lineno)
+            self._define(el.get("id"), p, el.lineno, "record", model)
         if model == "ir.ui.view":
             self._view_record(el, fields, p)
         elif model == "ir.actions.act_window":
@@ -686,7 +788,7 @@ class Linter:
             if "." in g:
                 self._external_module(g.rpartition(".")[0], p, el.lineno)
         if el.get("id"):
-            self._define(el.get("id"), p, el.lineno)
+            self._define(el.get("id"), p, el.lineno, "menuitem", "ir.ui.menu")
         for ch in el:
             if ch.tag == "menuitem":
                 self._menuitem(ch, p)
@@ -705,10 +807,10 @@ class Linter:
             return
         self.pending_refs.append((name, p, line, strict))
 
-    def _external_module(self, mod: str, p: Path | str, line: int | None) -> None:
+    def _external_module(self, mod: str, p: Path, line: int | None) -> None:
         deps = set(self.manifest.get("depends", []))
         if mod != self.name and mod not in deps and mod not in self.ext_modules_used:
-            self.ext_modules_used[mod] = (str(p), line)
+            self.ext_modules_used[mod] = (p, line)
 
     # -- views ----------------------------------------------------------------------------
     def _view_record(self, el: _El, fields: dict[str, _El], p: Path) -> None:
@@ -725,10 +827,18 @@ class Linter:
             self.add("W", p, arch.lineno, 'arch should be type="xml"')
         root = arch[0]
         if inherit is None:
-            if root.tag in ("tree",):
+            if root.tag == "tree":
                 self.add("W", p, root.lineno, "the guide's addons use <list>, not <tree>")
-            elif root.tag not in VIEW_ROOTS:
-                self.add("W", p, root.lineno, f"view root <{root.tag}>: only list, form and search are checked by this lint")
+            elif root.tag in VIEW_TYPE_OWNERS:
+                owner = VIEW_TYPE_OWNERS[root.tag]
+                if owner != self.name and owner not in self._closure()[0]:
+                    # refused at install (require_key_for); only a W when dependencies could not be followed
+                    self.add("W" if self._closure()[1] else "E", p, root.lineno,
+                             f"view root <{root.tag}> is a view type of addon {owner!r}, which is not among this "
+                             f"addon's dependencies; the loader refuses the view{self._missing_hint()}")
+            elif root.tag not in CORE_VIEW_ROOTS:
+                known = ", ".join(sorted(CORE_VIEW_ROOTS | set(VIEW_TYPE_OWNERS)))
+                self.add("W", p, root.lineno, f"view root <{root.tag}> is not a view type this lint knows ({known})")
             self._check_view_fields(root, model, p)
         else:
             self._check_inherit(arch, p)
@@ -769,25 +879,52 @@ class Linter:
                     visit(ch, in_subview)
         visit(root, False)
 
+    # -- dependencies -----------------------------------------------------------------------
+    @staticmethod
+    def _depends_of(manifest: dict, name: str) -> list[str]:
+        """depends as the framework reads it: empty or missing means ["base"], except for base itself."""
+        deps = manifest.get("depends") or []
+        deps = [d for d in deps if isinstance(d, str)] if isinstance(deps, list) else []
+        return deps or ([] if name == "base" else ["base"])
+
+    def _find_addon(self, name: str) -> Path | None:
+        return next((q / name for q in self.paths if (q / name / "manifest.toml").is_file()), None)
+
+    def _closure(self) -> tuple[set[str], list[str]]:
+        """The addons this addon depends on, directly or through dependencies found in the addons paths, and the
+        dependencies that could not be found."""
+        if self._closure_cache is None:
+            names: set[str] = set()
+            missing: list[str] = []
+            queue = list(self._depends_of(self.manifest, self.name))
+            while queue:
+                d = queue.pop()
+                if d in names or d == self.name:
+                    continue
+                names.add(d)
+                root = self._find_addon(d)
+                if root is None:
+                    missing.append(d)
+                    continue
+                try:
+                    queue += self._depends_of(toml_loads((root / "manifest.toml").read_text(encoding="utf-8")), d)
+                except (TomlError, UnicodeDecodeError):
+                    pass
+            self._closure_cache = (names, sorted(missing))
+        return self._closure_cache
+
+    def _missing_hint(self) -> str:
+        missing = self._closure()[1]
+        return f" (dependencies not found in --addons-path: {', '.join(missing)})" if missing else ""
+
     # -- models used vs defined -----------------------------------------------------------
     def _dependency_models(self) -> tuple[set[str], list[str]]:
         found: set[str] = set()
-        missing: list[str] = []
-        queue = list(self.manifest.get("depends", []))
-        seen: set[str] = set()
-        while queue:
-            d = queue.pop()
-            if d in seen or d == self.name:
-                continue
-            seen.add(d)
-            root = next((q / d for q in self.paths if (q / d / "manifest.toml").is_file()), None)
+        names, missing = self._closure()
+        for d in sorted(names):
+            root = self._find_addon(d)
             if root is None:
-                missing.append(d)
                 continue
-            try:
-                queue += toml_loads((root / "manifest.toml").read_text(encoding="utf-8")).get("depends", [])
-            except (TomlError, UnicodeDecodeError):
-                pass
             for f in sorted((root / "models").glob("*.toml")) if (root / "models").is_dir() else []:
                 try:
                     for m in toml_loads(f.read_text(encoding="utf-8")).get("model", []):
@@ -799,7 +936,7 @@ class Linter:
                     nm = NAME_IN_ATTR.search(m.group(1))
                     if nm:
                         found.add(nm.group(1))
-        return found, missing
+        return found, list(missing)
 
     def check_models_used(self) -> None:
         local = {m for m in self.local_models if not m.startswith("?")}
@@ -835,23 +972,33 @@ class Linter:
         except (TomlError, UnicodeDecodeError) as e:
             self.add("E", cargo_path, None, f"Cargo.toml does not parse: {e}")
             cargo = {}
-        forbidden_core = {
-            "erp-orm", "erp-modules", "erp-fields", "erp-security", "erp-rpc",
-            "erp-server", "erp-cli", "erp-ui-compiler-cli", "erp-test-models",
-        }
-        for section in ("dependencies", "build-dependencies"):
-            tbl = cargo.get(section, {})
-            if isinstance(tbl, dict):
-                for dep in sorted(tbl):
-                    if dep == "erp-testkit" or dep in forbidden_core or dep.startswith("erp-suite-"):
+        package = cargo.get("package") if isinstance(cargo.get("package"), dict) else {}
+        pkg = package.get("name")
+        # cargo metadata, which check-layers.py reads, lists target-specific dependencies with the others
+        tables = [(section, section, cargo.get(section)) for section in ("dependencies", "build-dependencies", "dev-dependencies")]
+        targets = cargo.get("target") if isinstance(cargo.get("target"), dict) else {}
+        for cfg in sorted(targets):
+            if isinstance(targets[cfg], dict):
+                tables += [(section, f"target.'{cfg}'.{section}", targets[cfg].get(section))
+                           for section in ("dependencies", "build-dependencies", "dev-dependencies")]
+        for section, label, tbl in tables:
+            if not isinstance(tbl, dict):
+                continue
+            for key in sorted(tbl):
+                val = tbl[key]
+                dep = val["package"] if isinstance(val, dict) and isinstance(val.get("package"), str) else key
+                shown = f"{dep!r}" + (f" (as {key!r})" if key != dep else "")
+                # scripts/check-layers.py rule 1 (ALLOWED_FOR_ADDONS): erp-sdk anywhere, erp-testkit in
+                # dev-dependencies, other addon crates; any other erp-* crate is refused in every section
+                if not dep.startswith("erp-") or dep == "erp-sdk" or dep.startswith("erp-addon-"):
+                    continue
+                if section == "dev-dependencies":
+                    if dep != "erp-testkit":
                         self.add("E", cargo_path, None,
-                                 f"[{section}] depends on {dep!r}: native addons may only depend on erp-sdk and other addons (erp-testkit is dev-dependencies only)")
-        dev_tbl = cargo.get("dev-dependencies", {})
-        if isinstance(dev_tbl, dict):
-            for dep in sorted(dev_tbl):
-                if dep in forbidden_core or dep.startswith("erp-suite-"):
-                    self.add("W", cargo_path, None,
-                             f"[dev-dependencies] depends on {dep!r}: place full-stack/multi-addon integration tests in an L13 crates/erp-suite-{self.name} crate instead")
+                                 f"[{label}] depends on {shown}: place full-stack/multi-addon integration tests in an L13 crates/erp-suite-{self.name} crate instead")
+                elif (self.name, pkg, dep, section) not in LAYER_EXCEPTIONS:
+                    self.add("E", cargo_path, None,
+                             f"[{label}] depends on {shown}: native addons may only depend on erp-sdk and other addons (erp-testkit is dev-dependencies only)")
         lib = self.dir / "src" / "lib.rs"
         if not lib.is_file():
             return
@@ -876,20 +1023,26 @@ class Linter:
         if not self.manifest:
             return self.findings
         self.check_models()
+        self.check_unlisted_csv()
         # data files are processed in manifest order so that "defined earlier" means "loaded earlier"
-        for rel in self.manifest.get("data", []) + self.manifest.get("demo", []):
-            p = self.dir / rel
-            if not p.is_file():
-                continue
-            if rel.endswith(".csv"):
-                self._check_csv(p)
-            elif rel.endswith(".xml"):
-                self.check_xml_file(rel)
+        for part in ("data", "demo"):
+            for rel in self.manifest.get(part, []):
+                self.part = part
+                p = self.dir / rel
+                if not p.is_file():
+                    continue
+                if rel.endswith(".csv"):
+                    self._check_csv(p)
+                elif rel.endswith(".xml"):
+                    self.check_xml_file(rel)
         self._resolve_refs()
         self.check_models_used()
         self.check_native()
+        closure = self._closure()[0]
         for mod, (f, l) in sorted(self.ext_modules_used.items()):
-            self.add("W", f, l, f"refers to module {mod!r}, which is not in depends")
+            if mod in closure or mod in CODE_DECLARED_ADDONS:
+                continue
+            self.add("W", f, l, f"refers to module {mod!r}, which is not in depends or their dependencies{self._missing_hint()}")
         return self.findings
 
     def _resolve_refs(self) -> None:

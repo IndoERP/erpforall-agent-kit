@@ -38,6 +38,15 @@ class LintCase(unittest.TestCase):
         msgs = self.messages(level, **kw)
         self.assertTrue(any(needle in m for m in msgs), f"{needle!r} not in {msgs}")
 
+    def depend_on(self, *mods):
+        m = self.addon / "manifest.toml"
+        deps = ", ".join(f'"{x}"' for x in ("base",) + mods)
+        m.write_text(m.read_text().replace('depends = ["base"]', f"depends = [{deps}]"))
+
+    def append_views(self, text):
+        p = self.addon / "views/shop_views.xml"
+        p.write_text(p.read_text().replace("</erp>", textwrap.dedent(text) + "</erp>"))
+
 
 class ManifestTest(LintCase):
     def test_clean_scaffold(self):
@@ -105,6 +114,63 @@ class ManifestTest(LintCase):
     def test_foreign_files_warn_for_data_only(self):
         write(self.addon, "static/app.js", "x")
         self.assertHas("static/", level="W")
+
+    def test_all_framework_manifest_keys_accepted(self):
+        m = self.addon / "manifest.toml"
+        m.write_text('technical_name = "shop"\nwebsite = "https://example.org"\nsequence = 10\n'
+                     'required_migrations = ["migrations/1.1/post-backfill.sql"]\n' + m.read_text()
+                     + '[external_dependencies]\nbin = []\npython = []\n[wasm]\nsdk_version = "0.1"\n')
+        self.assertEqual([x for x in self.messages() if "unknown manifest key" in x], [])
+
+    def test_post_load_is_still_refused(self):
+        m = self.addon / "manifest.toml"
+        m.write_text('post_load = "x"\n' + m.read_text())
+        self.assertHas("unknown manifest key 'post_load'")
+
+    def test_unlisted_csv_without_id_column_is_a_warning(self):
+        write(self.addon, "data/import_guide.csv", "field,example\nname,Harbor Paper Company\n")
+        self.assertEqual(self.messages("E"), [])
+        self.assertHas("data/import_guide.csv is not listed in manifest data, so it is never loaded", level="W")
+
+    def test_unlisted_csv_with_id_column_is_an_error(self):
+        write(self.addon, "data/shop.item.csv", "# noupdate: 1\nid,name\nitem_a,A\n")
+        self.assertHas("data/shop.item.csv is not listed in manifest data (it would never load)")
+
+    def test_unlisted_csv_named_after_a_model_is_an_error_without_id_column(self):
+        # loaded on first install, skipped only on upgrade (crates/erp-data/src/csv.rs)
+        write(self.addon, "data/res.partner.csv", "name,email\nA,a@example.org\n")
+        self.assertHas("data/res.partner.csv is not listed in manifest data (it would never load)")
+        write(self.root, "base/manifest.toml", 'name = "Base"\n')
+        write(self.root, "base/models/10_p.toml", '[[model]]\nname = "partner"\n')
+        write(self.addon, "data/partner.csv", "name\nA\n")
+        self.assertHas("data/partner.csv is not listed in manifest data (it would never load)", addons_paths=[self.root])
+
+    def test_csv_header_lacks_id(self):
+        cases = {
+            "\ufeffid,name\n": False,
+            "\ufeff# noupdate: 1\n\n  \n\"id\",\"name\"\na,A\n": False,
+            "\ufeff\n# directive\n\"field\",\"example\"\n": True,
+            "# only a directive\n\n": False,
+        }
+        for i, (text, want) in enumerate(cases.items()):
+            f = write(self.root, f"c{i}.csv", "")
+            f.write_text(text, encoding="utf-8")
+            self.assertEqual(addon_lint.csv_header_lacks_id(f), want, repr(text))
+
+    def test_readme_follows_the_framework_allowlist(self):
+        write(self.addon, "README.md", "# Shop\n")
+        self.assertEqual(self.messages(), [])
+        for rel in ("views/README.md", "readme.txt", "README.html"):
+            write(self.addon, rel, "x")
+        bad = sorted(f.path for f in self.lint() if f.msg == "file kind not allowed in a data-only addon")
+        self.assertEqual(bad, ["shop/README.html", "shop/readme.txt", "shop/views/README.md"])
+
+    def test_hooks_need_native_code(self):
+        m = self.addon / "manifest.toml"
+        m.write_text('post_init_hook = "setup"\n' + m.read_text())
+        self.assertHas("manifest.toml declares post_init_hook: a hook needs native code", level="W")
+        write(self.addon, "Cargo.toml", '[package]\nname = "erp-addon-shop"\n')
+        self.assertFalse(any("hook" in x for x in self.messages()), self.messages())
 
 
 class AccessTest(LintCase):
@@ -251,6 +317,210 @@ class XmlTest(LintCase):
               <field name="arch" type="xml"><tree><field name="name"/></tree></field></record></erp>""")
         self.assertHas("<list>", level="W")
 
+    def test_protect_attribute_accepted(self):
+        self.views('<erp><record id="kept" model="shop.item" protect="1"><field name="name">Kept</field></record></erp>')
+        self.assertEqual(self.messages(), [])
+
+    def test_unknown_record_attribute_lists_the_framework_attributes(self):
+        self.views('<erp><record id="kept" model="shop.item" protected="1"><field name="name">Kept</field></record></erp>')
+        self.assertHas("unknown attribute 'protected' on <record>; allowed: id, model, forcecreate, protect, uid, context")
+
+
+class DuplicateIdTest(LintCase):
+    def test_menu_updated_by_a_record_is_not_a_duplicate(self):
+        self.append_views('<record id="shop_item_menu" model="ir.ui.menu"><field name="web_icon">lucide:box</field></record>\n')
+        self.assertEqual(self.messages(), [])
+
+    def test_demo_record_updating_data_is_not_a_duplicate(self):
+        write(self.addon, "data/shop.item.csv", "id,name\nitem_a,A\n")
+        write(self.addon, "demo/shop_demo.xml",
+              '<erp><record id="item_a" model="shop.item"><field name="name">Demo A</field></record></erp>')
+        m = self.addon / "manifest.toml"
+        m.write_text(m.read_text().replace('"views/shop_views.xml",', '"views/shop_views.xml",\n    "data/shop.item.csv",')
+                     + 'demo = ["demo/shop_demo.xml"]\n')
+        self.assertEqual(self.messages(), [])
+
+    def test_same_view_defined_twice_warns(self):
+        self.append_views("""
+            <record id="shop_item_list" model="ir.ui.view">
+                <field name="name">shop.item.list</field>
+                <field name="model">shop.item</field>
+                <field name="arch" type="xml"><list><field name="name"/></list></field>
+            </record>
+        """)
+        self.assertHas("id 'shop_item_list' defined again (first in views/shop_views.xml:3)", level="W")
+
+    def test_id_reused_for_another_model_is_an_error(self):
+        self.append_views("""
+            <record id="shop_item_menu" model="ir.ui.view">
+                <field name="model">shop.item</field>
+                <field name="arch" type="xml"><form><field name="name"/></form></field>
+            </record>
+        """)
+        self.assertHas("id 'shop_item_menu' is already used for model ir.ui.menu (views/shop_views.xml:40)")
+
+    def add_file(self, rel, text, before_views=False):
+        write(self.addon, rel, text)
+        m = self.addon / "manifest.toml"
+        views = '"views/shop_views.xml",'
+        m.write_text(m.read_text().replace(views, f'"{rel}",\n    {views}' if before_views else f'{views}\n    "{rel}",'))
+
+    def test_template_redefining_a_view_record_warns(self):
+        self.add_file("views/b.xml", '<erp><template id="shop_item_list"><div/></template></erp>')
+        self.assertHas("id 'shop_item_list' defined again (first in views/shop_views.xml:3)", level="W")
+
+    def test_same_id_in_two_files_names_the_relative_path(self):
+        rec = '<erp><record id="dup" model="shop.item"><field name="name">A</field></record></erp>'
+        self.add_file("data/a.xml", rec)
+        self.add_file("views/a.xml", rec)
+        # each add_file lands right after views/shop_views.xml, so views/a.xml loads first
+        self.assertEqual(self.messages(), ["id 'dup' defined again (first in views/a.xml:1)"])
+
+    def test_csv_row_reused_for_another_model_is_an_error(self):
+        self.add_file("data/shop.item.csv", "id,name\nitem_a,A\n", before_views=True)
+        self.append_views('<record id="item_a" model="ir.actions.act_window"><field name="res_model">shop.item</field></record>\n')
+        self.assertHas("id 'item_a' is already used for model shop.item (data/shop.item.csv:2)")
+
+    def test_csv_row_updated_by_a_record_is_not_a_duplicate(self):
+        # a record after a CSV row of the same model updates it; full copies are not told apart
+        self.add_file("data/shop.item.csv", "id,name\nitem_a,A\n", before_views=True)
+        self.append_views('<record id="item_a" model="shop.item"><field name="name">B</field></record>\n')
+        self.assertEqual(self.messages(), [])
+
+    def test_theme_template_binds_theme_view_model(self):
+        new_addon.scaffold(self.root, "theme_shop", model="theme_shop.item")
+        addon = self.root / "theme_shop"
+        p = addon / "views/theme_shop_views.xml"
+        p.write_text(p.read_text().replace("</erp>", '<template id="tpl"><div/></template>\n'
+                                           '<record id="tpl" model="ir.ui.view"><field name="model">theme_shop.item</field>'
+                                           '<field name="arch" type="xml"><form/></field></record>\n</erp>'))
+        found = [f.msg for f in addon_lint.lint(addon) if f.level == "E"]
+        self.assertTrue(any("id 'tpl' is already used for model theme.ir.ui.view" in m for m in found), found)
+
+
+class DependsTest(LintCase):
+    def setUp(self):
+        super().setUp()
+        write(self.root, "base/manifest.toml", 'name = "Base"\n')
+        write(self.root, "deep/manifest.toml", 'name = "Deep"\ndepends = ["base"]\n')
+        write(self.root, "mid/manifest.toml", 'name = "Mid"\ndepends = ["base", "deep"]\n')
+        write(self.root, "other/manifest.toml", 'name = "Other"\ndepends = ["base"]\n')
+
+    def menu_under(self, module):
+        self.append_views(f'<menuitem id="extra_menu" name="Extra" parent="{module}.menu_root" action="shop_item_action"/>\n')
+
+    def test_transitive_dependency_is_accepted(self):
+        self.depend_on("mid")
+        self.menu_under("deep")
+        self.assertEqual(self.messages(addons_paths=[self.root]), [])
+
+    def test_base_data_is_a_framework_addon(self):
+        p = self.addon / "security/ir.access.csv"
+        p.write_text(p.read_text() + "access_model_data,Read ids,base_data.model_ir_model_data,base.group_user,r,\n")
+        self.assertEqual(self.messages(addons_paths=[self.root]), [])
+
+    def test_empty_depends_still_reaches_base(self):
+        m = self.addon / "manifest.toml"
+        m.write_text(m.read_text().replace('depends = ["base"]', "depends = []"))
+        self.menu_under("base")
+        self.assertEqual(self.messages(addons_paths=[self.root]), ['depends does not list "base"'])
+
+    def test_module_outside_the_dependency_closure_warns(self):
+        self.depend_on("mid")
+        self.menu_under("other")
+        found = [f for f in self.lint(addons_paths=[self.root]) if "refers to module 'other'" in f.msg]
+        self.assertEqual([(f.level, f.path) for f in found], [("W", "shop/views/shop_views.xml")])
+
+    def test_missing_dependencies_are_named(self):
+        self.depend_on("ghost")
+        self.menu_under("deep")
+        self.assertHas("refers to module 'deep', which is not in depends or their dependencies "
+                       "(dependencies not found in --addons-path: ghost)", level="W", addons_paths=[self.root])
+
+
+class ViewRootTest(LintCase):
+    def setUp(self):
+        super().setUp()
+        write(self.root, "base/manifest.toml", 'name = "Base"\n')
+        write(self.root, "web/manifest.toml", 'name = "Web"\ndepends = ["base"]\n')
+        write(self.root, "contacts/manifest.toml", 'name = "Contacts"\ndepends = ["base", "web"]\n')
+        write(self.root, "web_map/manifest.toml", 'name = "Map"\ndepends = ["base", "web", "contacts"]\n')
+
+    def view(self, vid, arch):
+        self.append_views(f'<record id="{vid}" model="ir.ui.view"><field name="model">shop.item</field>'
+                          f'<field name="arch" type="xml">{arch}</field></record>\n')
+
+    def test_registered_view_types_are_accepted(self):
+        self.depend_on("web_map")
+        self.view("v_hierarchy", '<hierarchy parent_field="parent_id"/>')
+        self.view("v_activity", '<activity string="Items"/>')
+        self.view("v_map", '<map latitude="lat" longitude="lng"/>')
+        self.view("v_kanban", "<kanban><templates/></kanban>")
+        self.assertEqual(self.messages(addons_paths=[self.root]), [])
+
+    def test_view_type_of_an_addon_outside_the_dependencies_is_refused(self):
+        self.view("v_map", '<map latitude="lat" longitude="lng"/>')
+        self.view("v_kanban", "<kanban><templates/></kanban>")
+        self.assertHas("view root <map> is a view type of addon 'web_map', which is not among this addon's dependencies",
+                       addons_paths=[self.root])
+        self.assertHas("view root <kanban> is a view type of addon 'web'", addons_paths=[self.root])
+
+    def test_view_type_with_an_incomplete_closure_warns(self):
+        self.depend_on("ghost")
+        self.view("v_map", '<map latitude="lat" longitude="lng"/>')
+        self.assertEqual(self.messages("E", addons_paths=[self.root]), [])
+        self.assertHas("view root <map> is a view type of addon 'web_map'", level="W", addons_paths=[self.root])
+        self.assertHas("(dependencies not found in --addons-path: ghost)", level="W", addons_paths=[self.root])
+
+    def test_unknown_view_root_warns(self):
+        self.view("v_gantt", '<gantt date_start="date"/>')
+        self.assertHas("view root <gantt> is not a view type this lint knows", level="W")
+
+
+class LayerTest(LintCase):
+    def native(self, name, package, deps):
+        if name != "shop":
+            new_addon.scaffold(self.root, name, model=f"{name}.item")
+        write(self.root / name, "Cargo.toml", f'[package]\nname = "{package}"\n' + deps)
+        return addon_lint.lint(self.root / name, [self.root])
+
+    def test_uom_may_depend_on_erp_modules_as_check_layers_allows(self):
+        found = self.native("uom", "erp-addon-uom", '[dependencies]\nerp-sdk = "0.1"\nerp-modules = "0.1"\n')
+        self.assertEqual([f.msg for f in found if f.level == "E"], [])
+
+    def test_erp_modules_exception_is_scoped(self):
+        shop = self.native("shop", "erp-addon-shop", '[dependencies]\nerp-modules = "0.1"\n')
+        self.assertTrue(any("'erp-modules'" in f.msg for f in shop if f.level == "E"))
+        uom = self.native("uom", "erp-addon-uom", '[build-dependencies]\nerp-modules = "0.1"\n')
+        self.assertTrue(any("[build-dependencies] depends on 'erp-modules'" in f.msg for f in uom if f.level == "E"))
+
+    def test_core_crates_outside_the_allowlist_are_refused(self):
+        found = self.native("shop", "erp-addon-shop",
+                            '[dependencies]\nerp-sdk = "0.1"\nerp-data = "0.1"\nerp-ui-compiler-host = "0.1"\n'
+                            'orm = { package = "erp-orm", version = "0.1" }\nserde = "1"\n'
+                            'erp-addon-base = { path = "../base" }\n')
+        errs = [f.msg for f in found if f.level == "E"]
+        for crate in ("erp-data", "erp-ui-compiler-host", "erp-orm"):
+            self.assertTrue(any(f"depends on '{crate}'" in m for m in errs), (crate, errs))
+        self.assertTrue(any("depends on 'erp-orm' (as 'orm')" in m for m in errs), errs)
+        self.assertEqual(len(errs), 3, errs)
+
+    def test_renamed_erp_modules_dependency_of_uom_is_allowed(self):
+        found = self.native("uom", "erp-addon-uom", '[dependencies]\nmods = { package = "erp-modules", version = "0.1" }\n')
+        self.assertEqual([f.msg for f in found if f.level == "E"], [])
+
+    def test_target_specific_tables_are_checked(self):
+        found = self.native("shop", "erp-addon-shop",
+                            "[target.'cfg(unix)'.dependencies]\nerp-orm = \"0.1\"\n"
+                            "[target.'cfg(unix)'.build-dependencies]\nerp-data = \"0.1\"\n"
+                            "[target.'cfg(unix)'.dev-dependencies]\nerp-testkit = \"0.1\"\nerp-rpc = \"0.1\"\n")
+        errs = sorted(f.msg.split(":")[0] for f in found if f.level == "E")
+        self.assertEqual(errs, ["[target.'cfg(unix)'.build-dependencies] depends on 'erp-data'",
+                                "[target.'cfg(unix)'.dependencies] depends on 'erp-orm'",
+                                "[target.'cfg(unix)'.dev-dependencies] depends on 'erp-rpc'"])
+        uom = self.native("uom", "erp-addon-uom", "[target.'cfg(unix)'.dependencies]\nerp-modules = \"0.1\"\n")
+        self.assertEqual([f.msg for f in uom if f.level == "E"], [])
+
 
 class ModelsTest(LintCase):
     def models(self, text):
@@ -372,7 +642,8 @@ class CliTest(LintCase):
         warns = [f.msg for f in findings if f.level == "W"]
         self.assertTrue(any("erp-orm" in m for m in errs), errs)
         self.assertTrue(any("erp-testkit" in m for m in errs), errs)
-        self.assertTrue(any("erp-modules" in m and "crates/erp-suite-shop" in m for m in warns), warns)
+        self.assertTrue(any("erp-modules" in m and "crates/erp-suite-shop" in m for m in errs), errs)
+        self.assertEqual(warns, [])
 
 
 if __name__ == "__main__":
