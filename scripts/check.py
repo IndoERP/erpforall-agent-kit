@@ -1,15 +1,18 @@
 #!/usr/bin/env python3
 """Validate every skills/*/SKILL.md. Python 3.11+, standard library only.
 
-Checks per skill: frontmatter between '---' lines with `name` and `description`; name equals the
-directory name and is lowercase-hyphen (at most 64 characters); description is 1..1024 characters;
-a final `## Sources` section whose list items are repo-relative paths; with --source <checkout>
-every listed path must exist there, and every `something.md` page named in backticks must exist in
-the checkout's docs/addon-guide/. Without --source the existence checks are skipped (and reported).
+Checks per skill: frontmatter between '---' lines, one `key: value` per line and each key once, with `name`
+and `description`; both must read the same to a YAML parser (unquoted, they may not contain ' #' or ': ' or
+start with a YAML syntax character; otherwise wrap them in "..."); name equals the directory name and is
+lowercase-hyphen (at most 64 characters); description is 1..1024 characters; a final `## Sources` section
+whose list items are repo-relative paths; with --source <checkout> every listed path must exist there, and
+every `something.md` page named in backticks must exist in the checkout's docs/addon-guide/. With
+--public-source <checkout> (the public repository, which has no docs/addon-guide/) every listed path outside
+docs/addon-guide/ must exist there. Without either, the existence checks are skipped (and reported).
 A hygiene scan fails on e-mail addresses, *.internal/*.lan/*.local host names, attribution lines, and any
 extra pattern given with --forbid.
 
-Usage: scripts/check.py [--source PATH] [--skills DIR]
+Usage: scripts/check.py [--source PATH | --public-source PATH] [--skills DIR] [--forbid FILE]
 """
 from __future__ import annotations
 
@@ -24,24 +27,63 @@ NAME_RE = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 # one regular expression per line, kept outside the repository.
 FORBIDDEN = [r"co-authored-by", r"generated with", r"[\w.+-]+@[\w-]+\.[\w.-]+", r"\b[\w-]+\.(?:internal|lan|local)\b"]
 PAGE_RE = re.compile(r"`([a-z0-9][a-z0-9_-]*\.md)`")
+YAML_SYNTAX = frozenset(",[]{}#&*!|>%@`")  # characters that cannot start an unquoted YAML value
 
 
 def split_frontmatter(text: str) -> tuple[dict[str, str] | None, str]:
+    """Split off the '---' frontmatter. Values are returned as written; read them with frontmatter_value."""
+    fm, body, _ = parse_frontmatter(text)
+    return fm, body
+
+
+def parse_frontmatter(text: str) -> tuple[dict[str, str] | None, str, str | None]:
+    """Like split_frontmatter, plus why the frontmatter is refused: (fm, body, problem)."""
     lines = text.split("\n")
     if not lines or lines[0].strip() != "---":
-        return None, text
+        return None, text, "missing (must start on line 1 with ---)"
     for i in range(1, len(lines)):
         if lines[i].strip() == "---":
             fm: dict[str, str] = {}
-            for ln in lines[1:i]:
+            for n, ln in enumerate(lines[1:i], start=2):
                 if not ln.strip():
                     continue
-                m = re.match(r"^([A-Za-z_-]+):\s*(.*)$", ln)
+                m = re.match(r"^([A-Za-z_-]+):(.*)$", ln)
                 if not m:
-                    return None, text
-                fm[m.group(1)] = m.group(2).strip().strip('"')
-            return fm, "\n".join(lines[i + 1:])
-    return None, text
+                    problem = "not a `key: value` line (keep each value on one line)"
+                elif m.group(1) in fm:  # YAML refuses a repeated key (or keeps only one value)
+                    problem = f"duplicate key {m.group(1)!r}"
+                elif m.group(2).strip() and not m.group(2).startswith(" "):
+                    problem = "needs a space after the colon"
+                elif re.search(r"\t[ \t]*\r?$", ln):  # PyYAML refuses the whole frontmatter
+                    problem = "ends with a tab, which YAML refuses; remove the trailing whitespace"
+                else:
+                    fm[m.group(1)] = m.group(2).strip()
+                    continue
+                return None, text, f"malformed: line {n}: {problem}"
+            return fm, "\n".join(lines[i + 1:]), None
+    return None, text, "malformed: not closed by a '---' line"
+
+
+def frontmatter_value(raw: str) -> tuple[str, str | None]:
+    """Read a one-line frontmatter value as a YAML parser does: (text, problem).
+
+    problem is None when YAML reads exactly `text`; otherwise it says why YAML reads something else
+    (a comment, a nested mapping, syntax, escapes). Only unquoted and "double-quoted" values are understood.
+    """
+    if raw.startswith('"'):
+        inner = raw[1:-1]
+        if len(raw) < 2 or not raw.endswith('"') or '"' in inner or "\\" in inner:
+            return raw.strip('"'), 'must be one "..." that closes at the end of the line, without \\ or another " inside'
+        return inner, None
+    if raw.startswith("'"):
+        return raw, "is single-quoted; use double quotes"
+    if raw[:1] in YAML_SYNTAX or (raw[:1] in ("-", "?", ":") and raw[1:2] in ("", " ", "\t")):
+        return raw, f"starts with {raw[0]!r}, which YAML reads as syntax; wrap the value in double quotes"
+    if re.search(r"[ \t]#", raw):
+        return raw, "contains ' #', which YAML reads as the start of a comment (the rest is dropped); wrap the value in double quotes"
+    if re.search(r":(?:[ \t]|$)", raw):
+        return raw, "contains ': ' or ends with ':', which YAML reads as a nested mapping; wrap the value in double quotes"
+    return raw, None
 
 
 def sources_of(body: str) -> list[str] | None:
@@ -66,11 +108,16 @@ def check_skill(
     if not md.is_file():
         return [f"{skill_dir.name}: SKILL.md missing"]
     text = md.read_text(encoding="utf-8")
-    fm, body = split_frontmatter(text)
+    fm, body, problem = parse_frontmatter(text)
     tag = skill_dir.name
     if fm is None:
-        return [f"{tag}: frontmatter missing or malformed (must start on line 1 with ---)"]
-    name, desc = fm.get("name", ""), fm.get("description", "")
+        return [f"{tag}: frontmatter {problem}"]
+    values: dict[str, str] = {}
+    for key in ("name", "description"):
+        values[key], problem = frontmatter_value(fm.get(key, ""))
+        if problem:
+            errs.append(f"{tag}: {key} {problem}")
+    name, desc = values["name"], values["description"]
     if name != skill_dir.name:
         errs.append(f"{tag}: name {name!r} does not match the directory")
     if not NAME_RE.match(name) or len(name) > 64:

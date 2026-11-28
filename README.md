@@ -110,4 +110,8 @@ python3 -I scripts/check.py --source /path/to/erpforall   # validates every SKIL
 python3 -I scripts/build-packaging.py --check     # generated files are current
 ```
 
+`--source` needs a checkout with the internal addon guide (`docs/addon-guide/`). With a checkout of the public
+repository, use `--public-source /path/to/erpforall` instead: it checks every other `Sources` path and skips the
+guide.
+
 See [CONTRIBUTING.md](CONTRIBUTING.md) to add or change a skill.

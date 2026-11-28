@@ -28,12 +28,18 @@ A skill is only useful if an agent can trust it. So:
 
 1. Create or edit `skills/erpforall-<topic>/SKILL.md`: frontmatter `name` (same as the directory) and `description`
    (when to use it, at most 1024 characters), a `# Title`, the procedure, "Not covered here", `## Sources` last.
+   Keep each frontmatter value on one line, and wrap `description` in double quotes when it contains ` #` or `: `:
+   a YAML parser cuts the text at ` #` and refuses `: `, and `scripts/check.py` fails on both.
 2. Run `python3 -I scripts/build-packaging.py` to refresh the generated packaging files.
 3. Run the checks from `AGENTS.md`. `scripts/check.py --source <framework checkout>` verifies the frontmatter, the
    `Sources` list (each path must exist), the guide pages named in the text, and that no internal host names or e-mail
    addresses slipped in.
+   The addon guide is internal and not part of the public repository. With a public checkout, run
+   `scripts/check.py --public-source <checkout>`, which verifies the `Sources` paths outside `docs/addon-guide/` and
+   skips the guide; cite code and addon files only, since it does not check guide pages.
 4. If your skill relies on a tool behaviour, add a test under `tests/`.
-5. Open a pull request that names the guide revision you read (update `SOURCE_REVISION`).
+5. Open a pull request that names the revision you read: the guide revision (update `SOURCE_REVISION`), or the
+   commit of the public checkout.
 
 ## Tools
 
