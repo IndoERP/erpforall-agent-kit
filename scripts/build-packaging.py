@@ -19,7 +19,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from check import split_frontmatter  # noqa: E402
+from check import frontmatter_value, split_frontmatter  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 PLUGIN = "erpforall-agent-kit"
@@ -33,7 +33,7 @@ def skills() -> list[tuple[str, str]]:
             fm, _ = split_frontmatter((d / "SKILL.md").read_text(encoding="utf-8"))
             if fm is None:
                 raise SystemExit(f"{d.name}: bad frontmatter (run scripts/check.py)")
-            out.append((fm["name"], fm["description"]))
+            out.append((frontmatter_value(fm["name"])[0], frontmatter_value(fm["description"])[0]))
     return out
 
 

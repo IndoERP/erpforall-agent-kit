@@ -1,6 +1,6 @@
 ---
 name: erpforall-orm-scale
-description: Use ERPForAll's scale and search primitives in a native addon - business keys (UNIQUE NULLS NOT DISTINCT), batch Upsert with update and accumulate/accumulate_floor, optimistic concurrency with row_version and expect_versions, and bounded #[search_method] domain providers for nonstored computed fields. Use when maintaining balances, counters, idempotent batch imports, conflict-checked edits, or searchable computed fields.
+description: "Use ERPForAll's scale and search primitives in a native addon - business keys (UNIQUE NULLS NOT DISTINCT), batch Upsert with update and accumulate/accumulate_floor, optimistic concurrency with row_version and expect_versions, and bounded #[search_method] domain providers for nonstored computed fields. Use when maintaining balances, counters, idempotent batch imports, conflict-checked edits, or searchable computed fields."
 ---
 
 # Scale primitives and nonstored search

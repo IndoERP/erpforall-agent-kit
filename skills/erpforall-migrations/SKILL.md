@@ -1,6 +1,6 @@
 ---
 name: erpforall-migrations
-description: Write ERPForAll schema and data migrations for an addon upgrade - pre, post and end stages, #[erp_sdk::migration] Rust functions, migrations/<version>/<stage>-*.sql scripts, 0.0.0 every-upgrade hooks, adopting company-dependent fields, and upgrade tests. Use when bumping an addon's manifest version or migrating existing tables and records.
+description: "Write ERPForAll schema and data migrations for an addon upgrade - pre, post and end stages, #[erp_sdk::migration] Rust functions, migrations/<version>/<stage>-*.sql scripts, 0.0.0 every-upgrade hooks, adopting company-dependent fields, and upgrade tests. Use when bumping an addon's manifest version or migrating existing tables and records."
 ---
 
 # Migrations: upgrading data and schema

@@ -1,6 +1,6 @@
 ---
 name: erpforall-models-fields
-description: Declare ERPForAll models and fields - TOML model files for data-only addons and the #[model] / #[field] / #[extend] macros for native Rust addons, field types and keys, relations, defaults, constraints and computed fields, binary and image fields, company-dependent fields. Use when adding or changing a model, a field or a relation in an addon.
+description: "Declare ERPForAll models and fields - TOML model files for data-only addons and the #[model] / #[field] / #[extend] macros for native Rust addons, field types and keys, relations, defaults, constraints and computed fields, binary and image fields, company-dependent fields. Use when adding or changing a model, a field or a relation in an addon."
 ---
 
 # Models and fields

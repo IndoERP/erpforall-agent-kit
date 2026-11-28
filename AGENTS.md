@@ -21,5 +21,8 @@ This repository is a kit of skills and tools for people who build ERPForAll addo
   python3 -I scripts/check.py --source <checkout of the ERPForAll repository>
   python3 -I scripts/build-packaging.py --check
   ```
+  `--source` needs a checkout that includes the internal addon guide (`docs/addon-guide/`). With a checkout of the
+  public repository (https://github.com/IndoERP/ERPForAll), run `scripts/check.py --public-source <checkout>`
+  instead: it verifies every `Sources` path outside `docs/addon-guide/` and skips the guide.
 - Do not run the framework's build or test suite for this kit; these checks are plain Python.
 - Commit messages are plain and descriptive, with a `Signed-off-by` line (`git commit -s`, see `CONTRIBUTING.md`).
