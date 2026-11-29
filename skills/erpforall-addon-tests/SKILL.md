@@ -64,11 +64,61 @@ Dev-dependencies the real addons use: `erp-testkit`, `tokio` (features `rt`, `ma
 - Manifest consistency (pattern from the `product` addon): read `manifest.toml` with the `toml` crate, assert that every listed data file exists, that no file under `data/`, `security/`, `views/` is left unlisted (an unlisted file silently never loads), and that `manifest depends` equals the `addon!` descriptor's `depends`.
 - A default-data test: assert the records the data files declare exist after install (the `uom` addon checks ids in `data/uom_data.xml`).
 
+### Two transactions at once
+
+A lock or snapshot conflict needs two transactions on two connections. The pattern of `test_concurrent_barcode_assignments_are_serialized` in `addons/product/tests/barcode.rs`, where `ids` holds two product templates created and committed before:
+
+```rust
+let (mut one, mut two) = h.begin_pair().await.unwrap();
+let pid = erp_testkit::backend_pid(&mut two).await.unwrap(); // two's snapshot starts here
+let first = one.env().records("product.template").unwrap().browse(vec![ids[0]]).unwrap();
+let second = two.env().records("product.template").unwrap().browse(vec![ids[1]]).unwrap();
+first.write(&mut one, RawVals::new().set_cell("barcode", Cell::Str("CONCURRENT-BAR-01".into()))).await.unwrap();
+let waiting = tokio::spawn(async move {
+    let result = second.write(&mut two, RawVals::new().set_cell("barcode", Cell::Str("CONCURRENT-BAR-01".into()))).await;
+    (result, two)
+});
+erp_testkit::wait_until_blocked(&h, pid, std::time::Duration::from_secs(30)).await.unwrap();
+one.commit().await.unwrap();
+let (result, mut two) = waiting.await.unwrap();
+let error = result.expect_err("stale snapshot must fail");
+assert_eq!(error.kind(), erp_sdk::ErrorKind::Concurrency, "{error}");
+assert_eq!(error.sqlstate(), Some("40001"));
+two.rollback().await.unwrap();
+```
+
+- `Harness::begin_pair()` gives two transactions as the harness principal, each on its own pooled connection; each takes its `REPEATABLE READ` snapshot at its first statement. `erp_testkit::backend_pid(&mut tx)` sends that first statement (`SELECT pg_backend_pid()`) and returns the server process id. `erp_testkit::wait_until_blocked(&h, pid, timeout)` looks at `pg_stat_activity` every 5 ms until that process waits for a lock, and fails with `HarnessError::Timeout` when it does not within `timeout`.
+- Without a lock wait no helper is needed: read with one transaction to take its snapshot, commit a change through the other, then write with the first (`an_add_concurrent_with_a_type_write_forces_a_retry` in `addons/stock/tests/batch.rs`).
+- A `Transaction` keeps its pooled connection after `commit()` and `rollback()`: both take `&mut self` and leave it idle, and its next statement opens a new transaction on the same connection. The connection goes back to the pool only when the value is dropped (a failed commit or rollback closes it instead).
+- The harness's pool holds 4 connections, and `wait_until_blocked` uses one of them while it looks. Transactions you committed but did not drop still hold theirs: one more checkout than the pool holds waits for a free connection, and the testkit gives up after 30 s. `drop(tx)` what you no longer need.
+- When both transactions can wait for each other, PostgreSQL ends the deadlock with `40P01` in one of them, not `40001`. Both map to `ErrorKind::Concurrency`: assert the kind, and assert `Some("40001")` only where one side never waits for the other, as above.
+- `h.run(async |tx| ...)` (`Harness::run`) runs the work through `Orm::run` as the harness principal: committed on success; after a serialization failure or a deadlock it is rolled back and runs again in a new transaction, up to 5 attempts by default (`OrmConfig::max_attempts`); any other error rolls back and is returned. A retry hides a conflict, so test the conflict with `begin_pair`, and test that a unit of work survives one with `run`, counting attempts (`two_units_going_below_zero_at_one_location_deadlock_and_are_retried` in `addons/stock/tests/quant_engine.rs`). The work can run more than once: keep its effects inside the transaction. Inside the work, `erp_testkit::backend_pid(tx)` gives the process of the current attempt for `wait_until_blocked` (`test_partner_hierarchy_orm_run_retry_on_40001` in `crates/erp-test-models/tests/base_partner.rs`, which calls `Orm::run` directly).
+- Many test databases at once on a server with a small lock table fail with `out of shared memory`: see section 6.
+
 ### Placement and targeted execution
 
 - Keep single-addon unit, manifest and registry tests inside `addons/<my_addon>/tests/` using only `erp-sdk`, other addons and `erp-testkit` (dev-dependency).
 - Put multi-addon or full-stack integration tests that need core crates (`erp-orm`, `erp-modules`, `erp-security`) in an isolated L13 domain suite crate under `crates/erp-suite-<domain>` instead of adding leaf addons to `crates/erp-test-models` or domain tests to `crates/erp-cli`.
-- Run targeted checks instead of `--workspace` while iterating: `erpforall-addon-graph impact <changed-file>...` lists the affected addons and suggested Cargo packages; in a repository checkout run `scripts/check.sh --affected --tests` or `scripts/check.sh -p erp-addon-<name> -p erp-suite-<name> --tests`. `--affected [BASE]` compares with `origin/main` by default, `--committed-only` limits it to `BASE...HEAD`, and `--affected` together with `-p` is refused.
+- Run targeted checks instead of `--workspace` while iterating: `erpforall-addon-graph impact <changed-file>...` lists the affected addons and suggested Cargo packages; in a repository checkout run `scripts/check.sh --affected --tests` or `scripts/check.sh -p erp-addon-<name> -p erp-suite-<name> --tests`. `--affected [BASE]` compares with `origin/main` by default, `--committed-only` limits it to `BASE...HEAD`, and `--affected` together with `-p` is refused. `--affected` can fall back to the whole workspace: read the next section before you add `--tests`.
+
+### When the affected plan is `mode=full`
+
+`scripts/check.sh --affected` prints its plan before the checks start, for example `== affected plan: mode=affected run_rust=1 run_web=0 (3 affected package(s))`. With `mode=full` it does not narrow: clippy covers the whole workspace, and `--tests` builds and runs the tests of every workspace package, a much larger build than the packages of one addon. The plan is `mode=full` when:
+
+- `Cargo.lock` changed (`Cargo.lock changed; running full Rust suite`). A new native addon always adds an entry to it.
+- The root `Cargo.toml` changed in other lines than `members` entries and `erp-addon-*` or `erp-suite-*` path dependencies of folders the diff touches.
+- A global input changed: `rust-toolchain.toml`, `.config/nextest.toml`, `.github/workflows/ci.yml`, `clippy.toml`, `rustfmt.toml`, `deny.toml`, `scripts/check.sh`, `scripts/affected-packages.py`, `scripts/check-layers.py`, or a file under `vendor/`, `.cargo/` or `scripts/public-export/`.
+- A changed path under `crates/`, `examples/`, `wit/`, `fuzz/`, `testdata/` or `optional-assets/`, or a `.rs` file, belongs to no workspace package; the base ref is missing locally; or an addon manifest does not parse.
+
+Without `--committed-only`, uncommitted and untracked files count as changed. `python3 -I scripts/affected-packages.py --base origin/main --format json` prints the plan (`mode`, `reason`, `packages`) without building anything: it runs git and `cargo metadata --no-deps`. On a `mode=full` branch:
+
+1. `df -h .` in the checkout shows the free space where `target/` grows (`df -h /` shows only the root filesystem).
+2. `scripts/check.sh --affected` without `--tests`: layer check, `cargo fmt --all --check` and clippy of the whole workspace, no tests. CI runs the same for such a pull request.
+3. `scripts/check.sh -p erp-addon-<name> -p erp-suite-<name> --tests` for the packages you changed (`erpforall-addon-graph impact` prints this line). Registering a native addon in `crates/erp-cli` is checked by the clippy of step 2; `-p erp-cli --tests` builds a test binary for every integration test in `crates/erp-cli/tests/`, a large build of its own. Say in the pull request which packages you tested.
+
+Tests build into `target/debug` (the `dev` profile of the root `Cargo.toml`), and by default nothing removes old test binaries there. `scripts/install.sh --clean-cache` removes `target/debug`, `target/tmp` and stale web bundles, and leaves the `target/release` or `target/local` (`--fast`) build that the local instance runs; add `--dry-run` to see what it would remove. Run it while no build or test runs; the next test build compiles the dependencies again.
+
+If you put a GiB budget in `.cargo/debug-cache-limit-gib` for a space-constrained checkout (`docs/development.md`), `scripts/check.sh` and `--clean-cache` instead retire old workspace test executables above that budget (`scripts/trim-debug-tests.py`); one run can still exceed it.
 
 ### A domain suite crate (`crates/erp-suite-<domain>`)
 
@@ -94,10 +144,12 @@ When you work inside a checkout of the ERPForAll repository, `erpforall-test <le
 | Level | Time | Needs | What it runs |
 |---|---|---|---|
 | `basic` | minutes | no database | `scripts/check.sh --affected origin/main` (layer check, `cargo fmt --all --check`, clippy `-D warnings` of the packages your diff affects), the web type check when client files changed, then `scripts/install.sh --rebuild` so the local instance runs your change (`--no-deploy` skips it, `--fast` when the instance was installed with `--fast`) |
-| `normal` | tens of minutes | `DATABASE_URL`, `cargo-nextest` | `scripts/check.sh --affected origin/main --tests` (the same checks plus the tests and doctests of the affected packages), the web type check, and the client test files your diff changed |
-| `advanced` | an hour or more | `DATABASE_URL`, `cargo-nextest` | `scripts/check.sh --tests` on the whole workspace, `pnpm --dir web install --frozen-lockfile`, the type check and the whole client suite |
+| `normal` | tens of minutes | `DATABASE_URL`, `cargo-nextest`, free disk (below) | `scripts/check.sh --affected origin/main --tests` (the same checks plus the tests and doctests of the affected packages), or `scripts/check.sh -p <package>... --tests` with `--package`, the web type check, and the client test files your diff changed. It refuses a `mode=full` plan (below) |
+| `advanced` | an hour or more | `DATABASE_URL`, `cargo-nextest`, free disk (below) | `scripts/check.sh --tests` on the whole workspace, which builds the tests of every workspace package, `pnpm --dir web install --frozen-lockfile`, the type check and the whole client suite |
 
-- `--dry-run` prints the plan without running anything; `--base REF` compares against another revision; `--deploy` adds the rebuild to `normal` or `advanced`.
+- `--dry-run` prints the plan, the free disk and anything the tool would refuse (for `normal` also the affected plan) without running anything; `--base REF` compares against another revision; `--deploy` adds the rebuild to `normal` or `advanced`.
+- `normal` first asks the framework for the plan of `--affected` (`python3 -I scripts/affected-packages.py --base <base> --format json`, which builds nothing) and refuses to start when it is `mode=full` or cannot be computed: `--tests` would then build and run the tests of the whole workspace (see "When the affected plan is `mode=full`"). The planner runs `cargo metadata`, so `cargo` must be on `PATH`; the refusal names the planner's last error line. Name the packages instead, `--package erp-addon-<name>` plus `--package erp-suite-<name>` when that suite crate exists (the `test packages:` line of `erpforall-addon-graph impact` lists them), which runs `scripts/check.sh -p ... --tests`, or accept the whole workspace with `--allow-full`. `--package` narrows `basic` the same way; `advanced` refuses it. The receipt records the scope of the run (the affected plan, the `--package` list, or `--allow-full`), `status` shows it on every line, and a `--require` that only package-scoped runs satisfy names their packages.
+- `normal` and `advanced` refuse to start when the disk where the build grows (`CARGO_TARGET_DIR` when set, else the checkout's `target/`) has less than 20 GiB free; `--min-free-gib N` sets the floor (for `basic` too) and `0` turns it off. The floor is a last stop, not an estimate of what a run needs (the framework gives no figure). A step that fails with `No space left on device` is recorded as an environment failure, not as a verdict on the code.
 - `basic` proves nothing about behaviour: it compiles, lints and lets you try the change by hand. A rebuild upgrades no module, so a changed manifest, view, menu or data file reaches the database only through `erp module upgrade`; the tool lists the addons concerned.
 - The tests create and drop their own databases on the server `DATABASE_URL` names; the role must be allowed to create databases. The tool never prints the URL and removes passwords from what it shows and stores.
 - A run whose working tree changed while the tests ran is recorded as `invalid`, not as passed or failed: the tests install addons from the tree and refuse one that changes under them ("artifact changed during lifecycle operation"). Do not edit while a level runs, and do not share one working tree between a running level and another writer.
@@ -106,7 +158,7 @@ When you work inside a checkout of the ERPForAll repository, `erpforall-test <le
 
 ## Not covered here
 
-Parity or performance test setups, CI configuration of the framework, the typed mock RPC helpers of `component-testing.md`, test levels for a project that only holds addons (use sections 1 to 3 there). The release path for changed addons: `erp module upgrade --identity-previous <release>`, `erp module identity-activate` and `erp module identity-enroll --installed --legacy-release <release>` work on prepared release directories (`REVISION`, `PACKAGE.json` with per-addon receipts), whose preparation `docs/deployment.md` does not describe yet.
+Parity or performance test setups, CI configuration of the framework, the typed mock RPC helpers of `component-testing.md`, test levels for a project that only holds addons (use sections 1 to 3 there). How much disk a test build needs: the framework states no figure. The release path for changed addons: `erp module upgrade --identity-previous <release>`, `erp module identity-activate` and `erp module identity-enroll --installed --legacy-release <release>` work on prepared release directories (`REVISION`, `PACKAGE.json` with per-addon receipts), whose preparation `docs/deployment.md` does not describe yet.
 
 ## Sources
 
@@ -157,3 +209,22 @@ Parity or performance test setups, CI configuration of the framework, the typed 
 - crates/erp-data/src/load/error.rs
 - crates/erp-suite-hr/tests/hr_install.rs
 - web/pnpm-workspace.yaml
+- scripts/affected-packages.py
+- scripts/trim-debug-tests.py
+- .github/workflows/ci.yml
+- Cargo.toml
+- Cargo.lock
+- crates/erp-cli/Cargo.toml
+- crates/erp-testkit/src/concurrency.rs
+- crates/erp-testkit/src/harness.rs
+- crates/erp-testkit/src/db.rs
+- crates/erp-testkit/src/lib.rs
+- crates/erp-orm/src/transaction.rs
+- crates/erp-orm/src/transaction/run_options.rs
+- crates/erp-orm/src/route_orm.rs
+- crates/erp-orm/src/dberror.rs
+- crates/erp-fields/src/error.rs
+- addons/product/tests/barcode.rs
+- addons/stock/tests/batch.rs
+- addons/stock/tests/quant_engine.rs
+- crates/erp-test-models/tests/base_partner.rs

@@ -7,7 +7,7 @@ description: Look up ERPForAll models, fields, methods, RPC exposure, views, acc
 
 Run `erpforall-addon-graph` from the project root. The script in the kit is `tools/addon-graph.py` and requires Python 3.10+ with the standard library.
 
-1. Run `erpforall-addon-graph context "<task>"` and read the matching source locations. Repeat `--addons-path DIR` before the command to include each addon directory.
+1. Run `erpforall-addon-graph context "<task>"` and read the matching source locations. Repeat `--addons-path DIR` before the command to include each addon directory. `context` matches keywords, not meanings: it drops words under three letters and common words (`add`, `new`, `show`, ...), matches each other word against the parts of model names and descriptions, field names and labels, view ids and their model's name, menu ids and names, and addon names and summaries (a part equal to the word, or starting with it when the word has four letters or more), and lists a field only under a matching model unless the text names it as `model.field`. Synonyms and plurals miss (`context "email"` does not list `res.partner.email`; `partners` does not find `res.partner`), so check that a model or field exists with `model` and `field`.
 2. Run `erpforall-addon-graph model <name>` before extending a model. Use `erpforall-addon-graph field <model> <field>` before naming a field in a view, action or client call. Exit 1 means the query missed the indexed sources.
 3. From the framework root the graph includes the core automatically. In a separate addon project use, for example, `erpforall-addon-graph --framework-root ../ERPForAll field res.users login`. Include framework addons through an additional `--addons-path` when you need their extensions too.
 4. Use `erpforall-addon-graph model res.users --json` to inspect a method's `sources`, including inherited core registrations, addon overrides and the invocation line of supported local method macros. The `rpc` and `effect` fields describe exposure across the indexed declarations.
@@ -34,3 +34,4 @@ Use `erpforall-addon-graph export` for sorted JSON nodes and edges. The kit incl
 - addons/sample_library/manifest.toml
 - addons/sample_library/models/20_book.toml
 - addons/sample_library/security/ir.access.csv
+- addons/base/src/res_partner.rs

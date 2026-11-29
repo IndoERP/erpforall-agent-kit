@@ -1,6 +1,6 @@
 ---
 name: erpforall-security
-description: Set access control for an ERPForAll addon - security/ir.access.csv rows (permissions and restrictions), res.groups records, field-level groups, record domains with user.id and company_ids, company_access declarations, scoped elevation instead of sudo, user-writable preferences. Use when a model needs access rights, per-user or per-company record rules, a custom group, or code that must read past the user's rights.
+description: Set access control for an ERPForAll addon - security/ir.access.csv rows (permissions and restrictions), res.groups records, field-level groups, record domains with user.id and company_ids, company_access declarations, a narrow sudo(true) after the caller's own access check, user-writable preferences. Use when a model needs access rights, per-user or per-company record rules, a custom group, or code that must read or write past the user's rights.
 ---
 
 # Security: access rows, groups, field access
@@ -72,7 +72,16 @@ Define a group as a record (data file, usually `<erp noupdate="1">`):
 - Group ids you do not define must come from an addon in `depends`.
 - A native model can change its predicate in code with an `#[access_domain]` function (`fn(ctx: &AccessCtx, op: Operation, sup: AccessSuper) -> Result<Domain>`, synchronous, no I/O, no user values: use `PrincipalParam`s such as `PrincipalParam::Uid`). Read `access.md` first.
 - Check access from code with `check_access`, `has_access`, `filtered_access`. Keep business authorization in methods, not in view attributes.
-- **Instead of `sudo`**, open a scoped, audited elevation block that names exactly what the code may read or write: `tx.elevated(env, ElevationReason::new("my_addon.reason")?, scope, async |tx, env| { ... })` with an `ElevationScope` of `ScopeItem`s (model and operations). Restrictions, including the company restriction, still apply; the block's environment is valid only inside the body; library code that calls `sudo(true)` fails inside a block. Read `access.md`, "Scoped elevation blocks", before using it.
+- **No scoped elevation in an addon.** `Transaction::elevated(env, reason, scope, body)` opens the framework's scoped, audited elevation block, but `erp_sdk` does not export the `ElevationScope`, `ScopeItem` and `OperationSet` types it takes (only `audit::ElevationReason` and `access::ElevationKind`), and an addon crate may depend on `erp-sdk`, on `erp-testkit` as a dev-dependency and on other addon crates, and on no other `erp-*` crate (`scripts/check-layers.py`, rule 1). Inside such a block, `sudo(true)` returns an environment that refuses every use: `an environment of elevation block <tx>#<n> (reason '<reason>') cannot be widened to superuser mode`.
+- **A narrow `sudo(true)`** is the addon tool for a step the caller may not do, such as writing rows that users may at most read (crm's stage history, `ir.cron` triggers). Check the caller's right first, with the caller's environment (`check_access` passes in superuser mode), elevate only that step, and keep the caller's environment for the rest. The `ir.cron` button of `base` checks write access on the scheduled action, then runs `trigger` as superuser so that a user without access to `ir.cron.trigger` can press it:
+  ```rust
+  this.as_records().check_access(tx, Operation::Write).await?;
+  let sudo = this.as_records().sudo(true);
+  let created: i64 = sudo
+      .call::<(Option<Vec<i64>>, i64), i64>(tx, "trigger", (None, 0))
+      .await?;
+  ```
+  Superuser mode skips model rights, every record rule (the generated company restriction too) and field groups, and drops the context's `default_*` keys. It still refuses companies that are not the user's (`One of the selected companies does not exist or is not one of yours.`) and still runs the company check of company-scoped relations on create and write. `sudo(true)` writes nothing to the audit trail; `tx.audited_unscoped_sudo(&env, "my_addon")?` returns the same superuser environment after recording the elevation (reason `core.sudo.unscoped`), but no shipped addon calls it. In the framework repository, the test `sudo_sites_are_listed` (`crates/erp-test-models/tests/access_entry_points.rs`) scans the module trees of every crate and addon (`src/lib.rs`, `src/main.rs`, `src/bin` and `build.rs`) outside `#[cfg(test)]` code. Each `sudo(true)` call site, counted per function, needs a row in `SUDO_SITES` with its count and a reason. The test fails with `sudo(true) call sites differ from SUDO_SITES (add or update the row with its reason)`.
 - `with_user(other)` is admitted only for the `System` principal, for your own user, or with the capability `principal.impersonate`; to ask whether a user is in a group use `tx.user_has_group(&env, user, "module.group")`.
 
 ## Read as the caller, not around the rules
@@ -115,7 +124,7 @@ Mark only what is the user's own business. Do not make such a field `required` a
 
 ## Not covered here
 
-Capabilities, full authentication and cooldown internals, the `erp access` report command, multi-company link checks (`check_company`, `company_match`), approval policies (`ir.approval.policy`) and multi-user acceptance testing: see `capabilities.md`, `auth.md`, `company-consistency.md`, `field-access.md`, `security.md`, `access-rules.md`.
+Capabilities, full authentication and cooldown internals, the `erp access` report command, multi-company link checks beyond the superuser note above (`check_company`, `company_match`), approval policies (`ir.approval.policy`) and multi-user acceptance testing: see `capabilities.md`, `auth.md`, `company-consistency.md`, `field-access.md`, `security.md`, `access-rules.md`.
 
 ## Sources
 
@@ -138,3 +147,18 @@ Capabilities, full authentication and cooldown internals, the `erp access` repor
 - addons/base/data/bootstrap_groups.xml
 - addons/sale/src/report.rs
 - addons/account_reporting/src/aged_partner.rs
+- crates/erp-sdk/src/native.rs
+- scripts/check-layers.py
+- crates/erp-orm/src/principal/block.rs
+- crates/erp-orm/src/env.rs
+- crates/erp-orm/src/access/engine.rs
+- crates/erp-orm/src/access/records.rs
+- crates/erp-orm/src/field_check.rs
+- crates/erp-orm/src/company/context.rs
+- crates/erp-orm/src/company/mod.rs
+- crates/erp-orm/src/audit/persist.rs
+- crates/erp-test-models/tests/access_entry_points.rs
+- addons/base/src/ir_cron/mod.rs
+- addons/crm/src/history.rs
+- addons/crm/security/ir.access.csv
+- crates/erp-test-models/tests/entry_points/scan.rs

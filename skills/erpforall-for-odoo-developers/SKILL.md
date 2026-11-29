@@ -31,7 +31,7 @@ ERPForAll is an ERP framework in Rust that keeps the Odoo mental model (addons t
 | `fields.Binary`, `fields.Image`, `image.mixin` | `#[field(binary)]`, `#[field(image, max_width = ..., max_height = ...)]` as `Option<Blob>`; `ImageMixin` (native only). |
 | Properties (`company_dependent=True`) | `company_dependent = true` on the field; fallbacks come from `ir.default` (native only). |
 | `res.config.settings`, `ir.config_parameter` | Declared `SettingDecl` (Settings page) and `ParameterDecl` (System Parameters), each with a default, floor and bound (`erpforall-settings`). |
-| `sudo()` in business code | A scoped, audited block, `tx.elevated(env, reason, scope, body)`, that names the models and operations it needs (`erpforall-security`). |
+| `sudo()` in business code | `sudo(true)` on an environment or recordset, kept to the one step the caller may not do, after checking the caller with `check_access`. Superuser mode skips model rights, record rules and field groups and drops `default_*` context keys, but still validates the user's companies and runs the company check of relations; addon code cannot open the framework's scoped elevation blocks (`erpforall-security`). |
 | QWeb reports and `wkhtmltopdf` | QWeb `<template>` records plus `ir.actions.report`, checked against a closed print profile and printed by a native engine with no headless browser (`erpforall-reports`). |
 
 ## Differences that fail loudly
@@ -73,3 +73,11 @@ A list of every Odoo model or view the framework implements; the platform's road
 - docs/addon-guide/access.md
 - docs/addon-guide/company-consistency.md
 - docs/addon-guide/reports.md
+- crates/erp-orm/src/env.rs
+- crates/erp-orm/src/records.rs
+- crates/erp-orm/src/access/engine.rs
+- crates/erp-orm/src/access/records.rs
+- crates/erp-orm/src/field_check.rs
+- crates/erp-orm/src/company/mod.rs
+- crates/erp-sdk/src/native.rs
+- scripts/check-layers.py
