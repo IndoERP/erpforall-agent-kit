@@ -41,7 +41,7 @@ each vendor's documentation, and what is unconfirmed, is in [docs/agent-support.
 | `erpforall-models-fields` | declare models and fields in TOML or with the Rust macros, including binary, image, translated and company-dependent fields |
 | `erpforall-views` | write list, form, search, kanban, pivot, graph and calendar views, binary widgets, prompt buttons, read mode, search defaults, list dashboards and dashboard cards, and extend views with xpath |
 | `erpforall-menus-actions` | add window actions, initial `search_default_*` / `default_*` context, and menus (`lucide:` or addon SVG/PNG icons) |
-| `erpforall-security` | access rows, groups, record rules, field access, `company_access`, scoped elevation, device API keys |
+| `erpforall-security` | access rows, groups, record rules, field access, `company_access`, narrow `sudo(true)`, device API keys |
 | `erpforall-data-files` | XML and CSV data, `noupdate`, default and demo data |
 | `erpforall-extend-addon` | add fields and screens to another addon without editing it |
 | `erpforall-addon-tests` | lint, install, native Rust tests, component tests |
@@ -97,8 +97,11 @@ runs one of three levels of the framework's own checks and writes a receipt for 
 | `normal` | before you push: the tests of what your change affects | tens of minutes, a PostgreSQL 18 server |
 | `advanced` | before a release or a merge to a tested branch: the whole workspace and the whole client suite | an hour or more |
 
-`erpforall-test <level> --dry-run` prints the commands first. `erpforall-test status --require normal` tells a
-maintainer whether the current revision has a passing run of that level. Details and the two ways a run can be
+`erpforall-test <level> --dry-run` prints the commands first. `normal` refuses to start when the framework's affected
+plan covers the whole workspace (`mode=full`, for example after a `Cargo.lock` change) unless you name the packages
+with `--package` or pass `--allow-full`, and `normal` and `advanced` refuse to start with less than 20 GiB free
+(`--min-free-gib`). `erpforall-test status --require normal` tells a
+maintainer whether the current revision has a passing run of that level, and which scope each run covered. Details and the two ways a run can be
 meaningless (a tree edited during the tests, a database server short of lock memory) are in the
 `erpforall-addon-tests` skill.
 

@@ -11,7 +11,8 @@ Run these checks before setting a change ready for review or opening a pull requ
 
 1. Inspect affected models, views and cross-addon dependencies with `erpforall-addon-graph impact <changed-file>...`.
 2. Run `erpforall-addon-lint --strict addons/<my_addon> --addons-path addons` and resolve every error and warning (including `Cargo.toml` layer checks for native addons).
-3. Verify test isolation and affected checks: keep full-stack domain tests in `crates/erp-suite-<domain>` (never adding leaf addons to `crates/erp-test-models` or domain tests to `crates/erp-cli`) and run `scripts/check.sh --affected --tests` (or `-p erp-addon-<name> -p erp-suite-<name> --tests`).
+3. Verify test isolation: keep full-stack domain tests in `crates/erp-suite-<domain>` (never adding leaf addons to `crates/erp-test-models` or domain tests to `crates/erp-cli`).
+4. Run the tests of what you changed after reading the plan: `python3 -I scripts/affected-packages.py --base origin/main --format json` prints it without building anything, and `scripts/check.sh --affected` prints it before its checks (`== affected plan: ...`). With `mode=affected`, run `scripts/check.sh --affected --tests` (or `-p erp-addon-<name> -p erp-suite-<name> --tests`). With `mode=full` (for example `Cargo.lock changed; running full Rust suite`, which every new native addon causes), `--tests` would build and run the tests of every workspace package: check the free space with `df -h .`, run `scripts/check.sh --affected` without `--tests`, then the `-p` form for your packages, and say in the pull request which packages you tested. `scripts/install.sh --clean-cache` removes old test builds (`target/debug`); see skill `erpforall-addon-tests`, "When the affected plan is `mode=full`".
 
 ## 2. Manifest and data files
 
@@ -25,7 +26,7 @@ Run these checks before setting a change ready for review or opening a pull requ
 - **Access rows:** every concrete model (including transient wizards) has rows in `security/ir.access.csv` using valid `crud` ordering (`u`, never `w`), listed early in `data`.
 - **Company rules:** every concrete company-scoped model declares `company_access` (`direct`, `parent`, or `unrestricted(reason = "...")`) (`company-consistency.md`).
 - **Server-side authorization:** business permissions are checked inside model and `#[rpc]` methods, never relying on view `invisible`/`groups` attributes or client-side UI hiding (`security.md`, `access.md`).
-- **Scoped elevation & narrow RPC effects:** avoid `sudo(true)` in addon code where `tx.elevated(env, reason, scope, ...)` works; give every `#[rpc(effect = ...)]` the narrowest honest effect (`read` / `write`); restrict secrets/credentials via `.secret()` or restricted `groups`.
+- **Narrow `sudo(true)` & narrow RPC effects:** every `sudo(true)` comes after the caller's own check and covers only the step the caller may not do (addon code cannot open a scoped elevation block; skill `erpforall-security`), and in the framework repository each `sudo(true)` call site outside `#[cfg(test)]` code needs a row with its count and reason in `SUDO_SITES` (`crates/erp-test-models/tests/access_entry_points.rs`, test `sudo_sites_are_listed`); give every `#[rpc(effect = ...)]` the narrowest honest effect (`read` / `write`); restrict secrets/credentials via `.secret()` or restricted `groups`.
 - **Multi-user tests:** test allow and deny cases across separate non-superuser users and companies using valid payloads (`access-rules.md`).
 
 ## 4. Models, settings, migrations, and fail-loudly hygiene
@@ -70,3 +71,9 @@ Host build/CI workflows of the framework repository itself or visual design revi
 - docs/addon-guide/human-client-extensions.md
 - scripts/check-dco.py
 - scripts/check-layers.py
+- crates/erp-sdk/src/native.rs
+- crates/erp-test-models/tests/access_entry_points.rs
+- scripts/check.sh
+- scripts/affected-packages.py
+- scripts/install.sh
+- CONTRIBUTING.md
