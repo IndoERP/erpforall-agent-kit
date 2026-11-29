@@ -112,8 +112,8 @@ Only a closed vocabulary is accepted; anything else is an error naming the token
   `t-field`/`t-options`, `t-call` (on `<t>`, static target), `t-lang`, `t-translation="off"`, `t-att`, `t-att-*`,
   `t-attf-*`. A dynamic `t-call` target and `t-tag` are refused.
 - Elements: `div`, `span`, `p`, `a`, tables, headings, lists, `img`, `address`, `section`, `main` and inline styling
-  tags; classes and inline styles only from the declared lists (the full tables are in `reports.md`, "Profile 1
-  vocabulary"). `rowspan` above one is refused; `colspan` 1 to 1,000 works.
+  tags; classes and inline styles only from the declared lists (classes in `crates/erp-report/src/profile.rs`, style
+  properties in `crates/erp-report/src/style.rs`). `rowspan` above one is refused; `colspan` 1 to 1,000 works.
 - `t-field` widgets: `char`, `text`, `integer`, `float` (`precision`), `monetary`, `date`/`datetime` (`date_only`,
   `time_only`, `hide_seconds`), `selection`, relational display names, `image`. Refused for now: `html`, `image_url`,
   `barcode`, `contact`, `duration`, `relative`. A method call on records must be a registered report helper.
@@ -144,10 +144,10 @@ print with an error naming `report.font_directory`.
 ## Not covered here
 
 `qweb-text` report content (no print profile applies to it, the guide says nothing more), report helpers declared in
-Rust, the layout engine and worker API (`reports-engine.md`), PDF merge, overlay and e-invoice embedding
-(`pdf-post-processing.md`, used by report composition code, not by addon data files), user-facing report pages (the
-guide notes they do not exist yet), and custom paper formats (`report.paperformat` fields are not documented in the
-guide).
+Rust, the layout engine and worker API (`LayoutEngine` in `crates/erp-report/src/engine.rs`, `WorkerPool` in
+`crates/erp-report-worker/src/lib.rs`), PDF merge, overlay and e-invoice embedding (`pdf-post-processing.md`, used by
+report composition code, not by addon data files), user-facing report pages (the guide notes they do not exist yet),
+and custom paper formats (`report.paperformat` fields are not documented in the guide).
 
 ## Sources
 
@@ -163,3 +163,7 @@ guide).
 - addons/web/manifest.toml
 - addons/base/src/ir_actions/report.rs
 - addons/base/src/report_paperformat.rs
+- crates/erp-report/src/profile.rs
+- crates/erp-report/src/style.rs
+- crates/erp-report/src/engine.rs
+- crates/erp-report-worker/src/lib.rs

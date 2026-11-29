@@ -198,7 +198,7 @@ Unit-test cell building in the addon (`addons/sale/src/report.rs`, `mod tests`).
 
 ## Not covered here
 
-Comparison periods and several companies in a native provider (the shipped ledgers refuse them; the definition provider handles both), `ProviderSpec::server_search`, delegating to `DefinitionProvider` from a native provider (`ReportDef::restricted_to`, `check_page_parent`), the export endpoints, the report screen's TypeScript, and the `rollup` / `groups` column options beyond their field descriptions. The addon guide has no page for the report engine yet; this skill was written from the code.
+Comparison periods and several companies in a native provider (the shipped ledgers refuse them; the definition provider handles both), `ProviderSpec::server_search`, delegating to `DefinitionProvider` from a native provider (`ReportDef::restricted_to`, `check_page_parent`), the export endpoints, the report screen's TypeScript, and the `rollup` / `groups` column options beyond their field descriptions. This skill was written from the code. The guide's `dynamic-reports.md` page covers the same engine; check it against the code.
 
 ## Sources
 

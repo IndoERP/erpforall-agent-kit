@@ -8,7 +8,11 @@ Antigravity / Gemini CLI from one set of skill files.
 
 Every skill was written from the framework's addon guide (`docs/addon-guide/`) and its real addons, and ends with a
 **Sources** list. Where the guide does not cover something, the skill says "not covered here" instead of guessing.
-The guide state the skills were written against is in `SOURCE_REVISION`.
+The guide state the skills were written against is in `SOURCE_REVISION`. A guide page named in a skill's text, such
+as `views.md`, is published at https://indoerp.github.io/ERPForAll/en/next/developer/addon-guide/views/, while the
+`docs/addon-guide/` paths in Sources exist only in the internal source tree. That website shows the unreleased
+development version, not the revision in `SOURCE_REVISION` or `PUBLIC_SOURCE_REVISION`, so the code paths in each
+skill's Sources are the reference that matches those revisions.
 
 Licence: `MIT OR Apache-2.0`.
 

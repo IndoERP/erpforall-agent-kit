@@ -72,7 +72,7 @@ registerFieldWidget("acceptance_notes.note_title", { kinds: ["char"], render: el
 - When a widget renders inside a record form, `WidgetEnvironment` also supplies `mode` (`"read"` or `"edit"`, used with `<form edit_mode="read">`) and `onRecordEvent(listener)` (returns an unsubscribe function and fires `saved` with `id`, `saveFailed`, `discarded` and `modeChanged` after the form settles; subscriptions end when the widget is disposed).
 - **Additive list header (`registerListHeaderExtension`):** Mount a component above an action's list view (lists only, not kanban or pivot) with `registerListHeaderExtension("my_addon.header", { model: "my.model", create(env) { return { element, refresh(domain, { signal }) { ... }, dispose() { ... } }; } })`; `refresh` runs on each load with the active search domain.
 - Additive control-panel component: `registerControlPanelExtension("addon.extension", { model: "acceptance.note", component: MyPanel })` (props `ControlPanelProps {title, model}`). Duplicate identities are rejected; there is no last-wins override.
-- Shell chrome extensions come from the same public module: `registerCogMenuItem` (cog menu actions), `registerSystrayItem` (navbar), `registerCommandProvider` / `registerCommandCategory` (command palette, Control+K), `registerUserMenuItem`, `registerDebugItemProvider`. Their options (sequence, groups, `isDisplayed`, optional Lucide `icon`) are in `web-client.md`, "Shell extension registries".
+- Shell chrome extensions come from the same public module: `registerCogMenuItem` (cog menu actions), `registerSystrayItem` (navbar), `registerCommandProvider` / `registerCommandCategory` (command palette, Control+K), `registerUserMenuItem`, `registerDebugItemProvider`. Their options (`sequence` on every kind except command providers, `groupNumber` on cog menu items, `isDisplayed` on cog menu and systray items, an optional `icon` on every kind except systray items: a Lucide icon name, or an addon image for a command) are typed in `cog-menu.ts`, `systray.ts`, `command-palette.ts`, `user-menu.ts` and `debug-menu.ts` under `addons/web/static/src/client/`.
 - **Database appearance & server brand assets (via `static/dist/manifest.json`, see `ui-assets.md`):**
   - An installed addon can contribute a database appearance by declaring a global selection setting `<addon>.appearance` on `ir.config.setting` (with `"default"` and theme choices such as `"office-blue"`) and shipping `static/src/theme.css` under `static_files`; the shell loads `/<addon>/static/src/theme.css` and sets `data-office-theme="<value>"` (see `addons/theme_office_blue`). Only one appearance may be selected.
   - An installed addon can supply `static/brand/icon.svg`, `logo.svg` and `logo-dark.svg` under `static_files` in `static/dist/manifest.json` so `/favicon.ico` and `/erp/brand/*` (including on the login page) serve its images. At most one installed addon may ship brand images: installing a second one fails.
@@ -108,7 +108,7 @@ registerFieldWidget("hr.org_chart", { kinds: ["one2many"], render: renderOrgChar
 
 ## Not covered here
 
-Saved favourites and list export/import menus (`addons/web/static/src/client/search/`); `brand.json` and `login.css` in `static/brand/` (accepted by `addons/web/src/assets/assembly.rs`, but no addon ships them). Reusable editors (code, date/time, HTML, signature, domain), dialogs and notification services, themes, full-screen client actions: see `human-client-extensions.md`, `ui-assets.md`, `web-client.md`, `wizard-dialogs.md`, `client-actions.md`, or the `erpforall-wizards-actions` skill.
+Saved favourites and list export/import menus (`addons/web/static/src/client/search/`); `brand.json` and `login.css` in `static/brand/` (accepted by `addons/web/src/assets/assembly.rs`, but no addon ships them). Reusable editors (code, date/time, HTML, signature, domain), dialogs and notification services, themes, full-screen client actions: see `human-client-extensions.md`, `ui-assets.md`, `wizard-dialogs.md`, `client-actions.md` (themes: `addons/web/static/src/client/theme.ts`), or the `erpforall-wizards-actions` skill.
 
 ## Sources
 
@@ -137,3 +137,9 @@ Saved favourites and list export/import menus (`addons/web/static/src/client/sea
 - addons/web/static/src/client/refused-action.ts
 - addons/web/static/src/client/activity-view.ts
 - docs/development.md
+- addons/web/static/src/client/cog-menu.ts
+- addons/web/static/src/client/systray.ts
+- addons/web/static/src/client/command-palette.ts
+- addons/web/static/src/client/user-menu.ts
+- addons/web/static/src/client/debug-menu.ts
+- addons/web/static/src/client/icons.ts

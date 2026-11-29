@@ -56,7 +56,7 @@ ERPForAll is an ERP framework in Rust that keeps the Odoo mental model (addons t
 
 ## Not covered here
 
-A list of every Odoo model or view the framework implements; the platform's roadmap and slice status (the compatibility page tracks it and changes). Read `docs/addon-guide/odoo-compatibility.md` in the framework repository for the current table.
+A list of every Odoo model or view the framework implements; the platform's roadmap and slice status (the compatibility page tracks it and changes). Read https://indoerp.github.io/ERPForAll/en/next/developer/addon-guide/odoo-compatibility/ ("Platform Status and Slices") for the current status.
 
 ## Sources
 

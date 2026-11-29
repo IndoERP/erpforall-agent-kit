@@ -1429,7 +1429,7 @@ def cmd_context(g: Graph, a) -> int:
             rows.append((s, at, label, why))
     lines = [f"context for: {' '.join(a.text)[:90]}"] + [f"{at}  {label}  <- {why}" for _, at, label, why in rows[:CONTEXT_LINES - 2]]
     if not rows:
-        lines.append("nothing in these addons matches; the framework's guide pages are the next place to read")
+        lines.append("nothing in these addons matches; the framework's guide pages are the next place to read: https://indoerp.github.io/ERPForAll/")
     out(a, {"results": [{"at": at, "item": label, "why": why} for _, at, label, why in rows[:CONTEXT_LINES - 2]]}, lines)
     return 0 if rows else 1
 

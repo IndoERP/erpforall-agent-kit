@@ -180,6 +180,14 @@ class CommandTests(Base):
         code, out = self.run_cli("context", "list the items")  # `list` must not match a longer word
         self.assertNotIn("shop.order", out)
 
+    def test_context_miss_names_the_guide_website(self):
+        code, out = self.run_cli("context", "zzzqqq")
+        self.assertEqual(code, 1)
+        self.assertIn("https://indoerp.github.io/ERPForAll/", out)
+        code, out = self.run_cli("context", "add a confirm button to the order")
+        self.assertEqual(code, 0)
+        self.assertNotIn("indoerp.github.io", out)
+
     def test_macos_resource_fork_files_are_ignored(self):
         bad = self.ws / "addons/shop/security/._ir.access.csv"
         bad.write_bytes(b"\x00\x05\x16\x07")

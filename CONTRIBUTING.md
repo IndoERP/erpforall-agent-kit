@@ -16,7 +16,9 @@ A skill is only useful if an agent can trust it. So:
    attribute in a skill must be something you read in a page of the framework's addon guide or in a real addon of the
    framework repository.
 2. **Say what you did not find.** If the guide does not cover something, write "not covered here" and point at the page
-   to read. Do not fill the gap from memory of another framework.
+   to read. Readers open a page named in the text (`views.md`) on the documentation website
+   (https://indoerp.github.io/ERPForAll/en/next/developer/addon-guide/views/), so name only pages published there, or
+   give a code path instead. Do not fill the gap from memory of another framework.
 3. **Cite.** End the skill with `## Sources`, a bullet list of repo-relative paths (`docs/addon-guide/views.md`,
    `addons/contacts/views/contacts_views.xml`). Every path must exist in the framework checkout you wrote from.
 4. **Note work in progress.** The guide marks features as not built yet. Do not describe them as available.
@@ -34,7 +36,8 @@ A skill is only useful if an agent can trust it. So:
 3. Run the checks from `AGENTS.md`. `scripts/check.py --source <framework checkout>` verifies the frontmatter, the
    `Sources` list (each path must exist), the guide pages named in the text, and that no internal host names or e-mail
    addresses slipped in.
-   The addon guide is internal and not part of the public repository. With a public checkout, run
+   `docs/addon-guide/` is internal and not part of the public repository; the addon guide's unreleased version is on
+   the documentation website (https://indoerp.github.io/ERPForAll/). With a public checkout, run
    `scripts/check.py --public-source <checkout>`, which verifies the `Sources` paths outside `docs/addon-guide/` and
    skips the guide; cite code and addon files only, since it does not check guide pages.
 4. If your skill relies on a tool behaviour, add a test under `tests/`.
