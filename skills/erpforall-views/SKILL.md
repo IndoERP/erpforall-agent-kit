@@ -135,10 +135,32 @@ Each is a view type owned by `web`: the addon's manifest lists `web` in `depends
 </pivot>
 ```
 
-- **Kanban:** one card template `<t t-name="card">` holding only `<field>` nodes and at most one each of `<main>` (first field is the title), `<aside>` and `<footer>`. Markup (`<div>`, `<span>`, `<img>`), `t-if`, `t-esc`, `class`, dynamic `invisible` and one2many fields on a card are refused. Root attributes include `limit`, `default_group_by`, `quick_create`, `can_open`, `create`, `edit`, `delete`. Not available yet: grouped columns, drag and drop, quick creation, drawing the progress bar.
+- **Kanban:** one card template `<t t-name="card">` inside `<templates>`, holding only `<field>` nodes and at most one each of `<main>` (first field is the title), `<aside>` and `<footer>`. Markup (`<div>`, `<span>`, `<img>`), `t-if`, `t-esc`, `class`, dynamic `invisible` and one2many fields on that card are refused. Root attributes: `string`, `limit` (cards per page, and per load in a column; default 40), `default_group_by`, `group_scope`, `quick_create`, `records_draggable`, `groups_draggable`, `archivable`, `can_open`, `create`, `edit`, `delete`; any other is refused. Grouped columns, drag and drop, quick creation and the progress bar: see "Kanban boards" below.
 - **Pivot:** `type="row"` / `type="col"` groupings (up to six per axis; boolean, char, integer, selection, many2one, date or datetime; `interval` `day`, `week`, `month`, `quarter` or `year` on dates) and `type="measure"` (integer, float or monetary). `widget`, `invisible` and `options` on a pivot field are refused. Every pivot gets a Download (xlsx) button.
 - **Graph:** `<graph string="Books" type="bar">` (bar, line or pie) with one or two grouping fields and `type="measure"` fields; see `graph-view.md`.
 - **Calendar:** `<calendar date_start="loan_date" date_stop="due_date" color="borrower_id" mode="month">` with the fields to show; `date_start` is required; see `calendar-view.md`.
+
+## Kanban boards
+
+With `default_group_by`, a kanban opens as a board: one column per value of that field. A Group By chosen in the search regroups it; with neither, the kanban is a card grid with a pager. A minimal board is `sample_library`'s loans (`<kanban string="Loans" default_group_by="state">` and an ordinary card). The CRM pipeline (`addons/crm/views/leads.xml`) shows the stages of one pipeline at a time:
+
+```xml
+<kanban string="Pipeline" default_group_by="stage_id" group_scope="pipeline_id" records_draggable="1" quick_create="0">
+    <templates><t t-name="card">
+        <main><field name="name"/><field name="partner_id"/><field name="expected_revenue"/><field name="currency_id" invisible="1"/></main>
+        <aside><field name="user_id" widget="many2one_avatar"/></aside>
+        <footer><field name="next_activity_date"/><field name="date_deadline"/><field name="forecast_category" widget="badge"/></footer>
+    </t></templates>
+</kanban>
+```
+
+- **Columns:** `default_group_by` names one stored boolean, char, integer, selection, many2one, date or datetime field (a date or datetime opens grouped by month). Only values that have records under the current search get a column; only a scoped board, while grouped by `default_group_by`, also shows empty columns. The server opens the first ten columns with their cards; later columns, and the column of records whose many2one is empty, start folded. Folding and opening a column is kept in the page address. Two global settings bound every board: `web.kanban_max_columns` (default 100; a grouping with more columns is refused, not drawn in part) and `web.kanban_max_column_cards` (default 400, the most cards a column shows).
+- **Scoped board (`group_scope`):** `group_scope` and `default_group_by` must be two different stored many2one fields, and the column model (the comodel of `default_group_by`) must have a stored many2one of the same name to the same model; in crm, `crm.lead` and `crm.stage` both have `pipeline_id` to `crm.pipeline`. The board opens on the scope field's default for a new record; with no default, on the first scope record the user can read. If the default record is not readable, the board asks for a choice instead. A picker changes the scope. While grouped by `default_group_by` it shows every stage of the chosen scope in the stage model's order, empty stages included, and new records get the scope as their default.
+- **Drag and drop** (on unless `records_draggable="0"`): dropping a card on another column, or choosing the column in the card's move selector, writes that column's value into the grouped field with an ordinary `write`; a refused write leaves the card where it was. It is offered only with the write right, without `edit="0"`, on two or more columns, and when the grouped field is neither read-only nor a date or datetime. Set `records_draggable="0"` when that field must change only through a method.
+- **Quick creation** (on unless `quick_create="0"` or `create="0"`; it needs the create right and a grouped field that is neither read-only nor a date or datetime): "Add card" in a column header asks for a name and calls `name_create` with the column value as the `default_<field>` context key. The base `name_create` writes the name into the model's `rec_name` field (its `name` field unless the model sets `rec_name`) and leaves every other field to its default, so turn quick creation off when a name alone does not make a valid record; a model without a `rec_name` refuses it (`Cannot name_create on <model>`).
+- **Progress bar:** at most one `<progressbar>`, directly under `<kanban>`, as in the books kanban above. `field` is a selection or char field; `colors` (required) is a literal dictionary that maps up to 64 values (for a selection, values of that field) to `success`, `warning`, `danger`, `info` or `muted`; `sum_field` (integer, float or monetary) and `help` are optional. On a grouped board each column header shows a count for each listed value, plus "Other" when some records have another value; nothing is drawn without grouping; clicking a count filters the column, `sum_field` adds the column total and `help` is the tooltip.
+- **Other flags:** `archivable` (on by default, needs the write right and no `edit="0"`) adds "Archive column records" to each column when the model has a writable boolean `active` field, and asks before archiving. `can_open="0"` keeps cards from opening their record; cards open only when the action also lists a form view. `create="0"` also hides New. `groups_draggable` is accepted; what it changes is not covered here.
+- These rules are checked when the view is requested (`get_views`), not when the data file loads. Refusals include `Kanban default_group_by 'model.field' must be a stored boolean, char, integer, selection, many2one, date or datetime field.`, `Kanban group_scope and default_group_by must name distinct stored many2one fields.`, `Kanban group_scope must reference the same relation on records and columns.` and `Kanban limit "0" must be a positive whole number.` A user who may not read the `default_group_by` field gets the kanban ungrouped; a scoped board is refused instead (`The builtin view root references a field the caller cannot read.`).
 
 ## Dashboard cards (application overview boards)
 
@@ -228,7 +250,7 @@ The `map` view type belongs to the optional addon `web_map`: it marks records at
 
 ## Not covered here
 
-The full attribute and refusal tables of kanban, pivot, graph and calendar views (`kanban-view.md`, `pivot-view.md`, `graph-view.md`, `calendar-view.md`); gantt and other view types; the form's visual layout rules (`views.md`, "Form header band and field presentation"); `get_views` wire format; custom view types.
+The full attribute and refusal tables of kanban, pivot, graph and calendar views (`kanban-view.md`, `pivot-view.md`, `graph-view.md`, `calendar-view.md`); gantt and other view types; the form's visual layout rules (`views.md`, "Form header band and field presentation"); `get_views` wire format; custom view types; custom kanban card markup through `<restricted_templates>`, which needs a server started with a card compiler; what `groups_draggable` changes on a board.
 
 ## Sources
 
@@ -279,3 +301,18 @@ The full attribute and refusal tables of kanban, pivot, graph and calendar views
 - addons/base/src/ir_ui_view/mod.rs
 - addons/base/src/ir_actions/window.rs
 - docs/development.md
+- addons/web/src/h18_kanban.rs
+- addons/web/src/h18_authorize.rs
+- addons/web/src/kanban_settings.rs
+- addons/web/src/restricted_card.rs
+- addons/web/static/src/client/kanban.ts
+- addons/web/static/src/client/kanban-columns.ts
+- addons/web/static/src/client/kanban-fold.ts
+- addons/web/static/src/client/kanban-scope.ts
+- addons/crm/views/leads.xml
+- addons/crm/src/lead.rs
+- addons/crm/src/pipeline.rs
+- crates/erp-orm/src/web/groups.rs
+- crates/erp-orm/src/name_create.rs
+- crates/erp-registry/src/compose.rs
+- crates/erp-cli/src/human.rs

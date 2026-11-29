@@ -105,7 +105,7 @@ async fn guard_builtin_partner_ledger(tx: &mut Transaction, _from: &SemverVersio
 
 ## Testing upgrades
 
-Test against a disposable database restored to the previous version's schema and rows: assert the old state, run `erp module upgrade -d mydb my_addon --addons-path ./addons`, verify preserved identities and backfilled values, test in a non-UTC session if SQL timestamps exist, and run a second upgrade to verify idempotency.
+Test against a disposable database restored to the previous version's schema and rows: assert the old state, run `erp module upgrade -d mydb my_addon --addons-path ./addons` (it refuses while the restored receipts name the old files: record the new ones first, see "Changed files" in skill `erpforall-addon-tests`), verify preserved identities and backfilled values, test in a non-UTC session if SQL timestamps exist, and run a second upgrade to verify idempotency.
 
 For data upgrades, the framework keeps **predecessor fixtures**: the addon's earlier `manifest.toml` and data files, unchanged, under `crates/erp-cli/tests/fixtures/<addon>_previous/<version>/<addon>/`, with a `README.md` and a provenance file recording the revision each was captured from. The test in `crates/erp-cli/tests/account_off_balance_guard.rs`:
 
@@ -137,3 +137,4 @@ Details of moving a Settings entry to a system parameter (`settings.md`), multi-
 - addons/sale/migrations/1.13/post-backfill-line-order-date.sql
 - crates/erp-modules/tests/data_protection_specs.rs
 - crates/erp-data/src/protection.rs
+- crates/erp-modules/src/system/installed_identity.rs

@@ -5,7 +5,7 @@ description: Write ERPForAll data files - XML records, external ids, ref/eval/se
 
 # Data files, default data, demo data
 
-Data files are `.xml` or `.csv`, listed in the manifest `data` (always loaded) or `demo` (only in databases created with demo data). Every rule below is enforced when the file is read, before anything reaches the database, and errors name the file and line.
+Data files are `.xml` or `.csv`, listed in the manifest `data` (always loaded) or `demo` (only on a demo database; see "Demo data"). Every rule below is enforced when the file is read, before anything reaches the database, and errors name the file and line.
 
 ## XML
 
@@ -73,8 +73,8 @@ The framework's own base addons ship default records for every model they define
 ## Demo data
 
 - Declare `demo = ["demo/book_demo.xml"]` next to `data`; files load after all `data` files, in order, as if wrapped in `<erp noupdate="1">`.
-- The demo choice belongs to the database, made once at `erp db init --with-demo` (default `--without-demo`) and never switched off; `erp module install --with-demo` on a database without demo data loads the demo data of every installed addon first.
-- Demo loads only when every dependency has demo data; all demo files of one module load in one savepoint, and a failure installs the module without demo data and reports `DemoFailed`.
+- The demo choice belongs to the database: `erp db init` stores it (`--with-demo`; the default is `--without-demo`) as the `demo` flag of `base` in `ir_module_module`, and refuses to change it later. It can be switched on, never off: `erp module install --with-demo` on a database without demo data first loads the demo data of every installed addon (irreversible), and `--without-demo` on a demo database is refused (`demo data cannot be switched off`). Only `erp db init` and `erp module install` take these flags; `erp module upgrade` and `uninstall` refuse both (`only the install command takes a demo data choice`).
+- A module gets demo data only when every module it depends on has it, so on a demo database an addon installed later loads its demo files with no flag. All demo files of one module load in one savepoint: a mistake in them (a bad `ref`, an unknown field) rolls back only the demo files, the module installs without demo data (and modules that depend on it get none), and the operation's `data_notices` get a `DemoFailed` notice that `erp module install` does not print; skill `erpforall-addon-tests`, section 2, shows how to catch it. An upgrade loads demo files only for a module that has demo data, so it does not retry failed ones.
 - Invent the content: fictional names, `example.com` addresses, fictional phone numbers. Give every record an external id (`partner_demo_...`). A company partner is a root partner with `vat`; people are children via `parent_id`.
 
 ## Not covered here
@@ -106,3 +106,12 @@ The framework's own base addons ship default records for every model they define
 - crates/erp-sdk/src/native.rs
 - addons/mail/data/mail_message_subtype_data.xml
 - addons/mail/src/subtype.rs
+- crates/erp-cli/src/args.rs
+- crates/erp-cli/src/module.rs
+- crates/erp-cli/src/live.rs
+- crates/erp-cli/src/human.rs
+- crates/erp-cli/tests/db_lifecycle.rs
+- crates/erp-modules/src/system.rs
+- crates/erp-modules/src/lifecycle.rs
+- crates/erp-data/src/load/error.rs
+- crates/erp-suite-hr/tests/hr_install.rs

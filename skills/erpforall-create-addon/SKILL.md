@@ -24,12 +24,17 @@ Starting with data-only and adding a `Cargo.toml` plus `src/` later is mechanica
    - Either kind, with the framework CLI: `erp scaffold my_addon --summary "..." --author "..."` (native; creates `./addons/my_addon`) or `erp scaffold my_addon --data-only`.
 3. Edit `manifest.toml` (below) and add models, views, access rows.
 4. Run `erpforall-addon-lint addons/my_addon` and fix what it reports.
-5. Install into a database that is already initialized (`erp module` never initializes one; `erp db init --config server.toml --admin-login admin --admin-password-file <mode-600 file> [--with-demo]` installs `base` and `web` and creates the administrator; the demo choice is fixed at that moment):
+5. Install into a database that is already initialized (`erp module` never initializes one; `erp db init --config server.toml --admin-login admin --admin-password-file <mode-600 file> [--with-demo]` installs `base` and `web` and creates the administrator; the database keeps that demo choice, which `erp module install --with-demo` can switch on later and nothing switches off):
    ```bash
    export DATABASE_URL="postgres://erp@localhost/postgres"
    erp module install -d mydb my_addon --addons-path ./addons
    ```
-   `--dry-run` prints the load order and needs no database. `--with-demo` on a database without demo data first loads the demo data of every installed addon (it cannot be undone). Upgrade after editing: `erp module upgrade -d mydb my_addon --addons-path ./addons`. Uninstall: `erp module uninstall -d mydb my_addon`. Upgrade and uninstall check a per-addon content receipt that install writes; an `identity unknown` refusal is answered by an operator with `erp module identity-enroll` (`cli.md`).
+   `--dry-run` prints the load order and needs no database. On a demo database the addon gets its demo data without a flag when every module it depends on has demo data; `--with-demo` on a database without demo data first loads the demo data of every installed addon (it cannot be undone). Uninstall: `erp module uninstall -d mydb my_addon`. Install records a receipt of the addon's files, and every later install, upgrade or uninstall refuses while the files of an installed addon differ from its receipt (`Addon 'my_addon' installed artifact identity does not match available content`). After editing an installed addon on a development database, record its new files, then upgrade (a native addon needs a rebuilt `erp` first):
+   ```bash
+   erp module identity-enroll --config server.toml --operator "<your name>" --note "<what changed>" my_addon
+   erp module upgrade -d mydb my_addon --config server.toml
+   ```
+   Skill `erpforall-addon-tests`, section 2, has the errors, the demo checks, the rebuild and the grants step that follows.
 
 ## Layout
 
@@ -63,7 +68,7 @@ demo = ["demo/sample_library_demo.xml"]
 - The parser also accepts `required_migrations`, the upgrade steps a release cannot do without (`sale`: `required_migrations = ["migrations/1.13/post-backfill-line-order-date.sql"]`); see skill `erpforall-migrations`.
 - `icon = "lucide:<name>"` (same form as a menu's `web_icon`) is the addon's icon on the Apps page and in the Settings sidebar; any other form refuses the manifest. Declare one for an addon that shows in a menu.
 - `depends`: these install first and your addon loads after them. An addon that overrides or extends another must depend on it. List `base`; list `web` when the addon ships kanban, pivot, graph or calendar views or list dashboards, which `web` owns (`sample_library` depends on both).
-- `data` files load in the listed order on install and upgrade (put access rows and groups first, then views, actions, menus). **A file that is not listed never loads.** A file listed twice loads twice. `demo` files load only when the database was created with demo data.
+- `data` files load in the listed order on install and upgrade (put access rows and groups first, then views, actions, menus). **A file that is not listed never loads.** A file listed twice loads twice. `demo` files load only on a demo database, and only when every module the addon depends on has demo data (skill `erpforall-data-files`).
 - A data-only addon's `data` and `demo` entries must be `.xml` or `.csv`.
 
 ## Native addon
@@ -78,6 +83,8 @@ pub mod models;
 `Cargo.toml` depends on `erp-sdk` (the framework's scaffold writes `erp-sdk = "0.1"`, `edition = "2024"`, `license = "MIT OR Apache-2.0"`). Until `erp-sdk` is published, point it at a checkout of the framework, and copy the `[patch.crates-io]` entries (`hyper`, `tokio-postgres`) of the framework's top-level `Cargo.toml`: Cargo applies `[patch]` only from the top-level workspace. Keep `depends` in `addon!` and in `manifest.toml` the same set. Native addons never depend on core internals (`erp-orm`, `erp-modules`, `erp-security`, `erp-cli`); if the addon needs full-stack multi-addon database tests, place them in a dedicated L13 `crates/erp-suite-<name>` crate and verify with `scripts/check.sh --affected --tests`.
 
 A served node (`erp server`) and `erp module install` offer only data-only addons from the addons directory and the native addons compiled into the `erp` binary. A folder with a Rust crate that the binary does not link is refused by name (`this binary does not link the addon's native code: ...`); how the framework's own binary lists the linked addons is in `modules.md`, "Making a native addon installable on a served node".
+
+The binary also holds a hash of every file of each native addon it links (`crates/erp-cli/build.rs`): after adding or changing any file of the addon, views and data included, rebuild `erp`, or `erp db init`, `erp server` and `erp module` stop with `Addon 'my_addon' available files do not match linked native content`. Serve a copy of `addons/` without `node_modules` and `target`: `erp server` refuses an addon folder that holds a symbolic link (skill `erpforall-addon-tests`, section 2).
 
 ## Rules of thumb
 
@@ -104,3 +111,11 @@ Publishing to a registry; operating a server (`erp db dump`, `restore`, `neutral
 - addons/acceptance_notes/Cargo.toml
 - addons/sale/manifest.toml
 - crates/erp-modules/src/manifest.rs
+- crates/erp-cli/src/args.rs
+- crates/erp-cli/src/live.rs
+- crates/erp-cli/build.rs
+- crates/erp-cli/tests/db_lifecycle.rs
+- crates/erp-modules/src/system.rs
+- crates/erp-modules/src/system/installed_identity.rs
+- crates/erp-modules/src/node_digest.rs
+- docs/install.md

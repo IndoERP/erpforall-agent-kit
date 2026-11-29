@@ -23,7 +23,31 @@ export DATABASE_URL="postgres://erp@localhost/postgres"
 erp module install -d mytestdb my_addon --addons-path ./addons
 ```
 
-The target database must already be initialized (an empty one fails with `Database <name> not initialized`): `erp db init --config server.toml --admin-login admin --admin-password-file <mode-600 file> --with-demo` makes a demo database, and every addon installed later loads its demo files. A view that names a field its model does not have, a data file with a bad `ref`, or a schema mistake fails the install; the whole operation rolls back and the error names the module, the step and the cause. Run it on a throwaway database, then `erp module upgrade` to prove the upgrade path. To try an upgrade on a copy of a real database, `erp db dump` / `erp db restore` it under another name and run `erp db neutralize` on the copy first (scheduled actions off, jobs held, sessions, API keys and passwords replaced); see `cli.md`, "Database copies".
+The target database must already be initialized (an empty one fails with `Database <name> not initialized`): `erp db init --config server.toml --admin-login admin --admin-password-file <mode-600 file> --with-demo` makes a demo database. A view that names a field its model does not have, a data file with a bad `ref`, or a schema mistake fails the install; the whole operation rolls back and the error names the module, the step and the cause. A mistake in a demo file does not fail it (see "Demo data"). Run it on a throwaway database, then `erp module upgrade` to prove the upgrade path; once you have changed the addon's files, the upgrade needs the steps of "Changed files" below. To try an upgrade on a copy of a real database, `erp db dump` / `erp db restore` it under another name and run `erp db neutralize` on the copy first (scheduled actions off, jobs held, sessions, API keys and passwords replaced); see `cli.md`, "Database copies".
+
+### Demo data
+
+- The database keeps the demo choice as a `demo` flag per module (`ir_module_module`), set on `base` by `erp db init`. An addon installed later gets demo data when every module it depends on has it, so on a demo database `erp module install` needs no flag.
+- All demo files of one addon load in one savepoint. A mistake in them (a bad `ref`, an unknown field) rolls back only the demo files: the addon installs without demo data, the addons that depend on it get none either, and `erp module install` still prints `Install completed:` and exits 0. On a demo database, `SELECT name FROM ir_module_module WHERE state = 'installed' AND NOT demo` lists the addons left without demo data.
+- Add `--with-demo` to a test install. After the install commits, the command fails if an installed module has no demo data: `the install committed, but these installed modules of <db> have no demo data (their demo files failed): <names>`. On a database without demo data, `--with-demo` first loads the demo data of every installed addon, which cannot be undone; the same check runs right after that load and stops before the install: `the demo data load committed, but these installed modules of <db> have no demo data (their demo files failed): <names>`. `--without-demo` on a demo database is refused (`demo data cannot be switched off`); `erp module upgrade` and `uninstall` refuse both flags (`only the install command takes a demo data choice`).
+- The command never prints the cause. A Rust install test can: the outcome of `button_immediate_install` has `data_notices`, and a failed demo is a `DemoFailed { error }` notice naming the module, the file and the error. Assert that the list is empty and print it on failure, as `hr_demo_loads_cleanly` in `crates/erp-suite-hr/tests/hr_install.rs` does.
+- An upgrade does not retry failed demo files: it loads demo files only for a module that already has demo data. Fix the file and install again on a new database.
+
+### Changed files: rebuild, enroll, serve a clean copy
+
+The `erp` commands that read the addons path compare its addon folders with two records and refuse a difference.
+
+- **The `erp` binary** holds a hash of every file of each native addon it links (`crates/erp-cli/build.rs`; the list is `crates/erp-cli/src/native_addons/names.rs`; entries named `node_modules`, `target`, `.git`, `__pycache__` and `.DS_Store` are left out). After you add, change or remove any file of such an addon, views and data files included, rebuild `erp` the way you built it (for example `cargo build --release -p erp-cli --bin erp`), or run `scripts/install.sh --rebuild` (with `--fast` if the instance was installed with it), which also copies `addons/` again and restarts its server. Until then `erp db init`, `erp server` and the `erp module` commands stop with `Addon '<name>' available files do not match linked native content`, for every linked addon whose folder is on the addons path, installed or not. Cargo reruns the build script only when a path it names with `cargo:rerun-if-changed` (each addon file and the addon folder) gets a newer modification time, so after copying files in with their old times kept (`cp -p`, `rsync -a`), run `touch addons/<name>` before the build. A data-only addon is not linked and needs no rebuild.
+- **The database** keeps a receipt of each installed addon's files (`installed_addon_identity`), written by the install. Every later `erp module install`, `upgrade` and `uninstall` checks the receipts of all installed addons and refuses while one differs, even under a new manifest version: `Addon '<name>' installed artifact identity does not match available content`, or `Addon '<name>' identity unknown, run identity-enroll first` when it has no receipt. The server still starts: a plain load does not compare receipts. On a development or throwaway database, record the files you reviewed, upgrade, then publish the runtime grants:
+
+  ```bash
+  erp module identity-enroll --config server.toml --operator "<your name>" --note "<what changed>" my_addon
+  erp module upgrade -d mydb my_addon --config server.toml
+  erp db publish-grants --config server.toml
+  ```
+
+  `identity-enroll` reads the database and the addons path from `--config` (it has no `-d` or `--addons-path`) and takes 1 to 64 installed addon names. It loads and migrates nothing: it records the current files as the new receipts, writes an audit row (`--operator`, `--note`, the names and hashes) that cannot be changed or deleted, and refuses an addon that is not installed (`Identity enrollment requires installed addon '<name>'`). For a production database `docs/deployment.md` says the procedure is not described yet and to rehearse it on a copy; the release path is under "Not covered here". With `--config`, `erp module upgrade` takes the owner connection and addons path from that file instead of `DATABASE_URL` and `--addons-path`, and its database must be the one of `-d`. `erp db publish-grants` follows every module operation: before it serves, the server checks the runtime role's privileges on the ordinary tables and sequences (a table an upgrade created has none yet) and refuses with `Runtime grants are not published; retry after installation completes` while one lacks them.
+- **Symbolic links.** `erp server` refuses an addon folder that holds a symbolic link anywhere, inside `node_modules` too: `addon <name>: <path> is a symbolic link: dev folders may hold regular files only`. `pnpm install` in `web/` leaves such links in the `static/node_modules` of the addons that are workspace packages (`web/pnpm-workspace.yaml`; here `web` and `ai_base`), so serve a copy, as `scripts/install.sh` does: `rsync -a --delete --exclude node_modules --exclude target addons/ /srv/erp/addons/` (without `--delete`, a file removed from `addons/` stays in the copy, which then differs from the hash and the receipt). `erp db init` and `erp module` skip those five excluded names (a link that is itself named like one of them is refused) but refuse a link anywhere else in an addon (`addon <name>: symbolic link in artifact path`) and an addons directory that is itself a link (`Configured addon artifact root is a symbolic link`).
 
 ## 3. Native addons: Rust tests
 
@@ -82,7 +106,7 @@ When you work inside a checkout of the ERPForAll repository, `erpforall-test <le
 
 ## Not covered here
 
-Parity or performance test setups, CI configuration of the framework, the typed mock RPC helpers of `component-testing.md`, test levels for a project that only holds addons (use sections 1 to 3 there). Upgrade identity: `erp module upgrade` can refuse with `identity unknown, run identity-enroll first` or ask for `--identity-previous <release>` (`docs/deployment.md`); the procedure is not described there, so it is not covered here.
+Parity or performance test setups, CI configuration of the framework, the typed mock RPC helpers of `component-testing.md`, test levels for a project that only holds addons (use sections 1 to 3 there). The release path for changed addons: `erp module upgrade --identity-previous <release>`, `erp module identity-activate` and `erp module identity-enroll --installed --legacy-release <release>` work on prepared release directories (`REVISION`, `PACKAGE.json` with per-addon receipts), whose preparation `docs/deployment.md` does not describe yet.
 
 ## Sources
 
@@ -111,3 +135,25 @@ Parity or performance test setups, CI configuration of the framework, the typed 
 - crates/erp-suite-sale/tests/support/report_access.rs
 - scripts/check-layers.py
 - docs/deployment.md
+- crates/erp-cli/src/args.rs
+- crates/erp-cli/src/lib.rs
+- crates/erp-cli/src/module.rs
+- crates/erp-cli/src/live.rs
+- crates/erp-cli/src/human.rs
+- crates/erp-cli/src/identity.rs
+- crates/erp-cli/src/node.rs
+- crates/erp-cli/src/server_runtime.rs
+- crates/erp-cli/build.rs
+- crates/erp-cli/src/native_addons/names.rs
+- crates/erp-cli/tests/db_lifecycle.rs
+- crates/erp-cli/tests/identity_cli.rs
+- crates/erp-modules/src/system.rs
+- crates/erp-modules/src/system/installed_identity.rs
+- crates/erp-modules/src/artifact_identity.rs
+- crates/erp-modules/src/artifact_paths.rs
+- crates/erp-modules/src/node_digest.rs
+- crates/erp-modules/tests/installed_identity.rs
+- crates/erp-orm/src/node/error.rs
+- crates/erp-data/src/load/error.rs
+- crates/erp-suite-hr/tests/hr_install.rs
+- web/pnpm-workspace.yaml
