@@ -78,7 +78,7 @@ Ship your own message subtypes as `mail.message.subtype` records with `res_model
 
 ## Status
 
-The guide marks parts as not built yet: inbox and e-mail notifications, some panels of the thread loading (activities, scheduled messages, suggested recipients, contact fields, pinned messages: asking for one is refused by name), HTML message bodies, and large file uploads (the base64 upload is held to a small inline limit). Check `mail.md` before promising a feature to the user.
+The guide marks parts as not built yet: some panels of the thread loading (activities, scheduled messages, suggested recipients, contact fields, pinned messages: asking for one is refused by name) and HTML message bodies. The guide also lists inbox and e-mail notifications as a later slice, but the code has them: a post gives each active partner it notifies a `mail_notification` row: `inbox` when the partner has an active internal (not share) user whose `notification_type` is `inbox`, otherwise `email`, which is `pending`, or `failed` when the partner has no valid address. A partner with an active internal user also gets a `push` row unless the message is `silent`. The server writes these rows in its background loop, and hands `email` rows to a local Maildir only when `mail_delivery_dir` is set; sending by SMTP is not part of this path (`crates/erp-cli/src/mail_delivery.rs`, `crates/erp-cli/src/server_runtime.rs`, `crates/erp-server/src/config.rs`, `addons/mail/src/res_users.rs`). `thread_upload` and `thread_attach` take base64 `data` up to a small inline limit or a staged upload's `upload_id`, and `thread_post` takes staged uploads in `staged_uploads` (`addons/mail/src/thread_rpc.rs`). Check `mail.md` and the code before promising a feature to the user.
 
 ## Not covered here
 
@@ -100,3 +100,8 @@ Activities in detail (`mail.md`, "Add activities to a model"), scheduled message
 - addons/account_mail/src/lib.rs
 - addons/account_mail/views/account_move_views.xml
 - crates/erp-test-models/tests/mail_history.rs
+- crates/erp-cli/src/mail_delivery.rs
+- addons/mail/src/res_users.rs
+- addons/mail/src/thread_rpc.rs
+- crates/erp-cli/src/server_runtime.rs
+- crates/erp-server/src/config.rs

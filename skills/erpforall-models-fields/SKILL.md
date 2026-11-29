@@ -109,7 +109,7 @@ pub cover_256: Option<Blob>,   // a stored smaller size of `cover`
 pub property_stock_customer: Option<RecId>,
 ```
 
-Supported kinds: char, text, html, boolean, integer, float, monetary, selection, date, datetime, many2one (bigint is admitted but the guide lists it as untested). Refused: other kinds, computed, related, inverse, generated or tracked company-dependent fields, a translated one, upsert on the model, keyset pagination ordered by the field. Reading or writing it needs a current company. Do not switch an existing field to company-dependent without the migration described in `company-dependent-fields.md`, "Existing data".
+Supported kinds: char, text, html, boolean, integer, bigint, float, monetary, selection, date, datetime, many2one (`crates/erp-registry/src/compose.rs`). The guide's support matrix still marks bigint untested, but `crates/erp-test-models/tests/company_dependent_spec_cases.rs` tests its per-company values, fallbacks, search and order. Refused: other kinds, computed, related, inverse, generated or tracked company-dependent fields, a translated one, upsert on the model, keyset pagination ordered by the field. Reading or writing it needs a current company. Do not switch an existing field to company-dependent without the migration described in `company-dependent-fields.md`, "Existing data".
 
 ## Encrypted fields (native)
 
@@ -145,3 +145,5 @@ Delegation (`inherits`), partitioned models, money/currency handling, exclusion 
 - crates/erp-test-models/tests/field_encryption.rs
 - crates/erp-fields/src/error.rs
 - docs/deployment.md
+- crates/erp-registry/src/compose.rs
+- crates/erp-test-models/tests/company_dependent_spec_cases.rs

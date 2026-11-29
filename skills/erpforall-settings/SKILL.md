@@ -142,7 +142,7 @@ erp_sdk::system_parameters!(parameters); // or system_parameters!(parameters, gr
 - **Built-in helpers:** Addons that route approvals call `erp_addon_base::approval_settings::max_approvers(tx).await?` to
   read `base.approval_max_approvers` without requiring generic Settings access on the caller. An addon that contributes
   a database appearance declares a global selection setting `<addon>.appearance` on `ir.config.setting` with
-  `"default"` and its theme choice (`web-client.md`, `addons/theme_office_blue/src/lib.rs`).
+  `"default"` and its theme choice (`addons/web/static/src/client/theme.ts`, `addons/theme_office_blue/src/lib.rs`).
 
 ## Not covered here
 
@@ -171,3 +171,4 @@ from data-only or WASM addons.
 - addons/purchase/src/settings.rs
 - addons/purchase/security/purchase_group_classification.xml
 - docs/development.md
+- addons/web/static/src/client/theme.ts
