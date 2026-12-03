@@ -1223,6 +1223,35 @@ def cmd_summary(g: Graph, a) -> int:
     return 0
 
 
+def cmd_addon(g: Graph, a) -> int:
+    addons = dict(g.core_addons)
+    addons.update({name: (entry["path"], 1, entry["depends"]) for name, entry in g.addons.items()})
+    if a.name not in addons:
+        close = near(a.name, addons)
+        out(a, {"exists": False, "did_you_mean": close},
+            [f"addon {a.name}: not found in indexed sources"
+             + (f"; did you mean: {', '.join(close)}" if close else "")])
+        return 1
+    def location(path, line):
+        return f"{path}:{line}"
+
+    path, line, deps = addons[a.name]
+    dependents = [{"addon": name, "at": location(p, ln)}
+                  for name, (p, ln, ds) in sorted(addons.items()) if a.name in ds]
+    declarations = [{"model": name, "how": how, "at": location(p, ln)}
+                    for name, model in sorted(g.models.items())
+                    for addon, how, p, ln in sorted(model["decls"]) if addon == a.name]
+    at = location(path, line)
+    out(a, {"exists": True, "addon": a.name, "at": at, "depends": sorted(set(deps)),
+            "direct_dependents": dependents, "declarations": declarations},
+        [f"addon {a.name} ({at})", "  depends on: " + (", ".join(sorted(set(deps))) or "(none declared)"),
+         "  direct dependents (indexed sources only):"]
+        + ([f"    {d['addon']} ({d['at']})" for d in dependents] or ["    (none found)"])
+        + ["  model declarations:"]
+        + ([f"    {d['how']} {d['model']} ({d['at']})" for d in declarations] or ["    (none found)"]))
+    return 0
+
+
 def cmd_model(g: Graph, a) -> int:
     m = g.models.get(a.name)
     if m is None:
@@ -1546,6 +1575,7 @@ def main(argv: list[str] | None = None) -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("summary")
     sub.add_parser("export")
+    p = sub.add_parser("addon"); p.add_argument("name")
     p = sub.add_parser("model"); p.add_argument("name")
     p = sub.add_parser("field"); p.add_argument("model"); p.add_argument("field")
     p = sub.add_parser("impact"); p.add_argument("paths", nargs="+")
@@ -1567,7 +1597,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"addon-graph: incomplete ERPForAll framework root: {framework}", file=sys.stderr)
         return 2
     g = build(paths, framework)
-    return {"summary": cmd_summary, "model": cmd_model, "field": cmd_field, "impact": cmd_impact, "context": cmd_context, "export": cmd_export}[a.cmd](g, a)
+    return {"summary": cmd_summary, "addon": cmd_addon, "model": cmd_model, "field": cmd_field, "impact": cmd_impact, "context": cmd_context, "export": cmd_export}[a.cmd](g, a)
 
 
 if __name__ == "__main__":
