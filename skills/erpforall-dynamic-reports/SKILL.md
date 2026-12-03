@@ -5,6 +5,8 @@ description: Build an on-screen dynamic report in an ERPForAll addon with the re
 
 # Dynamic reports (the report engine)
 
+Before proposing a new surface or addon, use `erpforall-development-patterns` to check whether the existing workflow can be reused or extended.
+
 The addon `reporting` shows a report as a tree of lines with a filter bar (dates, comparison, companies, search), unfolding, load-more, totals, drill-down and PDF/XLSX export. Add `"reporting"` to `depends` in `manifest.toml`. Two ways to supply the lines:
 
 - **A report as data**: records only; the built-in provider `reporting.definition` computes them. Works in a data-only addon.

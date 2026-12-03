@@ -5,6 +5,8 @@ description: Add menus and window actions to an ERPForAll addon - ir.actions.act
 
 # Menus and actions
 
+Before proposing a new surface or addon, use `erpforall-development-patterns` to check whether the existing workflow can be reused or extended.
+
 ## Window action + menu
 
 ```xml

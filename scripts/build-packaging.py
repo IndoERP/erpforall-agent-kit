@@ -58,6 +58,7 @@ def generate() -> dict[str, str]:
         "",
         "Before writing or changing an ERPForAll addon, read the matching skill file (each starts with a",
         "short procedure and ends with its sources). The skills live in `{{KIT}}/skills/`.",
+        "Start with `{{KIT}}/skills/erpforall-development-patterns/SKILL.md` for the reuse-or-extend decision before adding new surfaces.",
         "",
     ]
     for name, desc in skills():

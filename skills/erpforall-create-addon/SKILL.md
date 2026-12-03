@@ -5,6 +5,8 @@ description: Create a new ERPForAll addon from scratch - manifest.toml, director
 
 # Create an ERPForAll addon
 
+Before proposing a new surface or addon, use `erpforall-development-patterns` to check whether the existing workflow can be reused or extended.
+
 An addon is a folder whose name is the module name (`^[a-zA-Z0-9_]{1,256}$`). It comes in two kinds.
 
 | Kind | Has | Use it when |

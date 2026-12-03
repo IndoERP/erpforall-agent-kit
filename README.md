@@ -65,6 +65,7 @@ each vendor's documentation, and what is unconfirmed, is in [docs/agent-support.
 | `erpforall-orm-scale` | use business keys, batch `upsert`, `row_version` optimistic concurrency and `#[search_method]` providers |
 | `erpforall-review` | run the pre-review checklist and static/security/migration/client quality checks before submitting |
 | `erpforall-for-odoo-developers` | map Odoo concepts to ERPForAll |
+| `erpforall-development-patterns` | choose reuse, extension or new development before designing a workflow, view, dashboard or report |
 | `erpforall-knowledge-graph` | look up what your own addons define before writing against it |
 
 ## Optional companion: ECC reviewers
