@@ -62,7 +62,28 @@ Fields added to a model get columns at install and upgrade. A required field nee
 - A model declared with `owner_only_stored_fields` accepts new columns only from its owner and the co-owners it names: your extension may add only fields without a column of their own (non-stored computed or related, one2many, a many2many on its own relation table) and is refused with a `Programming` error naming the owner otherwise. Keep extra data in a companion model of your own.
 - To give another addon's model a chatter without making that addon depend on `mail`, write a bridge addon with `auto_install = true` (skill `erpforall-chatter`).
 
-## 2. A view that inherits
+## 2. Override methods (`#[method(override)]` and `super`)
+
+Override a non-sealed method in `#[methods(Model)]` with `#[method(override)]` and a `sup: Super` parameter (works in both native crates and WebAssembly `.erpaddon` packages; `super` crosses between them):
+
+```rust
+#[methods(Partner, addon = "my_ext")]
+impl PartnerMatching {
+    #[method(override)]
+    async fn create(
+        this: &RecordSet<Partner>,
+        tx: &mut Transaction,
+        sup: Super,
+        vals: Vec<Vals<Partner>>,
+    ) -> Result<RecordSet<Partner>> {
+        sup.call(tx, this.as_records(), vals).await
+    }
+}
+```
+
+Overrides run newest first in load order (dependency depth, then name); several addons can extend the same model and method independently. `rpc` is refused on an `override`. Sealed methods (`#[method(sealed)]`, constraints, onchanges, and security/config models such as `res.users`, `res.groups`, `ir.access`, `res.users.apikeys`, `ir.config_parameter`) refuse overrides at registry build.
+
+## 3. A view that inherits
 
 ```xml
 <record id="partner_form_nickname" model="ir.ui.view">
@@ -77,9 +98,9 @@ Fields added to a model get columns at install and upgrade. A required field nee
 </record>
 ```
 
-Find the parent view's external id in the owner addon's data files (for contacts, `base.partner_list`, `base.partner_form`, `base.partner_search` live in `addons/base/data/partner_views.xml`). Select by `@name`, never by a translated attribute (`string`, `help`, `placeholder`, `confirm`, `title`). A view that names a field the model lacks fails the install.
+Find the parent view's external id in the owner addon's data files (for contacts, `base.partner_list`, `base.partner_form`, `base.partner_search` live in `addons/base/data/partner_views.xml`). Supported `position` values are `inside` (default), `after`, `before`, `replace` (`mode="outer"` with optional `$0` clone, or `mode="inner"`), `attributes` (`<attribute name="..." add="..." remove="..." separator="..."/>`) and `move`. Select by `@name`, never by a translated attribute (`string`, `help`, `placeholder`, `confirm`, `title`). A view that names a field the model lacks fails the install.
 
-## 3. Manifest and access
+## 4. Manifest, menus and access
 
 ```toml
 name = "Partner Nickname"
@@ -89,9 +110,9 @@ depends = ["base"]
 data = ["views/partner_nickname_views.xml"]
 ```
 
-Extending a model you do not own needs no new access rows for the new fields unless you restrict them (`groups = "..."` on the field). A new model of your own needs rows in `security/ir.access.csv` (see `erpforall-security`). `depends` must name every addon whose models, views or ids you use, and an addon that overrides another must depend on it.
+Extending a model you do not own needs no new access rows for the new fields unless you restrict them (`groups = "..."` on the field). A new model of your own needs rows in `security/ir.access.csv` (see `erpforall-security`). To add a submenu under another addon's app menu, use a standalone `<menuitem parent="other_addon.menu_id" .../>`. `depends` must name every addon whose models, views or ids you use, and an addon that overrides another must depend on it.
 
-Overrides run newest first in load order (dependency depth, then name); several addons can extend the same model and method independently.
+For developing custom extension addons in a separate standalone Git repository outside the main ERPForAll checkout (with `addons_path`, `.erpaddon` WASM packages and `erpforall-build-external`), see skill `erpforall-external-addons`.
 
 ## Check
 

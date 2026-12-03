@@ -64,10 +64,11 @@ def generate() -> dict[str, str]:
         lines.append(f"- `{{{{KIT}}}}/skills/{name}/SKILL.md`: {desc}")
     lines += [
         "",
-        "Tools (Python 3.11+): `python3 {{KIT}}/tools/new-addon.py <name> --dest addons` scaffolds a data-only",
+        "Tools (Python 3.10+): `python3 {{KIT}}/tools/new-addon.py <name> --dest addons` scaffolds a data-only",
         "addon; `python3 {{KIT}}/tools/addon-lint.py addons/<name> --addons-path addons` checks one;",
         "`python3 {{KIT}}/tools/addon-graph.py context \"<task>\"` lists what your addons define before you write against it;",
-        "`python3 {{KIT}}/tools/test-levels.py basic|normal|advanced` runs a test level in a checkout of the framework.",
+        "`python3 {{KIT}}/tools/test-levels.py basic|normal|advanced` runs a test level in a checkout of the framework;",
+        "`python3 {{KIT}}/tools/build-external.py init|lint|build|build-assets` scaffolds/builds standalone external addons and client assets.",
         "If a skill does not cover something, say so; do not invent APIs, XML attributes or CLI flags.",
         "A guide page a skill names, such as `views.md`, is at",
         "https://indoerp.github.io/ERPForAll/en/next/developer/addon-guide/views/ (page name without `.md`). That site",

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.7.0
+
+- **New `erpforall-deploy` skill**: full release builds, **fast client assets-only deploys** (`web/scripts/build-human-ui.mjs` + swapping `/srv/erp/assets/` without DB module upgrades, including the `crates/erp-cli/build.rs` linked-addon digest rule), targeted `erp module upgrade`, `identity-enroll` / `--identity-previous`, `.erpaddon` hot-deploys, `server.toml` + authenticated reverse proxy, `/erp/health/ready`, and PostgreSQL 18 backup/rollback.
+- **New `erpforall-external-addons` skill**: complete guide to developing custom addons in a **standalone Git repository outside the main ERPForAll repo** (data-only via `addons_path`, WebAssembly `.erpaddon` with standalone `Cargo.toml` + `[patch.crates-io]` + `export_component!()` + `model_ref!`, and custom native distributions), plus a **complete inherit & override guide** (model `inherit` mixins, `extend` / `#[extend]`, `owner_only_stored_fields`, `selection_add` + `ondelete`, `#[method(override)]` + `sup: Super`, CRUD hooks & sealed methods, all `<xpath>` `position` modes & attribute merging, menu/action/security/data overrides, and Elang client registries/patches/themes).
+- **New external build CLI (`tools/build-external.py`, installed as `erpforall-build-external`)** with unit tests (`tests/test_build_external.py`): `init` (scaffolds standalone `data-only` or `wasm` repos with `scripts/build.sh`), `lint` (against `--framework-root`), `build` (symlink-free data-only export or `erp addon build`/`package`), and `build-assets` (fast client assets-only rebuild with `--addons auto`).
+- **Updated existing skills** for latest framework behavior: `erpforall-dynamic-reports` (`reporting.report` optional `options` JSON object in `params`), `erpforall-menus-actions` (child menu `web_icon` via `<record model="ir.ui.menu">`), `erpforall-client-extensions` (Light/Dark/Wallpaper glass & `.view-empty-card` conventions, `::before` backdrop-filter rule, fast assets-only rebuilds), `erpforall-extend-addon` (`#[method(override)]`, full `<xpath>` positions, menu overrides), and `erpforall-create-addon` (cross-links to external repos and deployment).
+- **Pin**: `PUBLIC_SOURCE_REVISION` moves to `16a920832d9c`.
+
 ## 0.6.0
 
 - **New `erpforall-dynamic-reports` skill**: on-screen reports of the `reporting` addon. Data reports (lines, columns, aggregate and formula expressions), native providers (`ReportProvider`, `ProviderSpec`, options, lines and cells, paging, drills), the `reporting.report` client action, native functions, bounds settings and tests.

@@ -76,7 +76,7 @@ Report definitions are usually `noupdate` data: changing a shipped one later nee
 
 ## 2. Open it: client action and menu
 
-The screen is the client action tag `reporting.report`; its `params` take only `report`, the record id:
+The screen is the client action tag `reporting.report`; its `params` take required positive integer `report` (the record id) and an optional JSON object `options` forwarded as initial options to `get_report_information` (unknown keys or non-object `options` are refused):
 
 ```xml
 <record id="action_partner_ledger" model="ir.actions.client">

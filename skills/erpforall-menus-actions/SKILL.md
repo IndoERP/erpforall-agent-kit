@@ -44,7 +44,7 @@ description: Add menus and window actions to an ERPForAll addon - ir.actions.act
 ## `<menuitem>` rules
 
 - A nested `<menuitem>` takes the enclosing menu as its parent (do not write `parent`); a standalone submenu may use `parent="other_menu_id"` (seen in `acceptance_notes`: `parent="notes_menu"`).
-- `web_icon` is for **root** menus only and must match one of:
+- `web_icon` on a `<menuitem>` tag is for **root** menus only (to set or override `web_icon` on a child menu, update it with a `<record id="child_menu" model="ir.ui.menu"><field name="web_icon">lucide:...</field></record>` after the `<menuitem>`), and must match one of:
   - `lucide:<name>`: a bundled Lucide glyph (unknown names fall back to the default glyph with a console diagnostic, and shipped addons fail tests on unknown names);
   - `<addon>,static/<path>.svg` or `.png`: an image published from the addon's `static/` directory under `static_files` in `static/dist/manifest.json` (served with sandboxed SVG CSP and drawn as `<img>`);
   - a `data:image/svg+xml` or `data:image/png` URL of at most 2048 bytes.

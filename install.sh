@@ -18,9 +18,9 @@ Usage: install.sh --agent AGENT [options]      install skills
   --project-dir DIR  project folder for --scope project and --agents-md (default: current directory)
   --copy             copy the skill folders instead of symlinking them to this checkout
   --force            replace an existing symlink of the same name that points somewhere else
-  --bin-dir DIR      where to put erpforall-new-addon, erpforall-addon-lint, erpforall-addon-graph and erpforall-test
+  --bin-dir DIR      where to put erpforall-new-addon, erpforall-addon-lint, erpforall-addon-graph, erpforall-test and erpforall-build-external
                      (default with --scope user: ~/.local/bin; none with --scope project)
-  --no-tools         do not install the three command-line tools
+  --no-tools         do not install the command-line tools
   --agents-md        also add (or refresh) a marked block in DIR/AGENTS.md that points at the skill files
   --dry-run          print what would happen, change nothing
   -h, --help
@@ -137,6 +137,7 @@ if [ "$tools" = 1 ] && [ -n "$bindir" ]; then
   install_tool addon-lint.py erpforall-addon-lint
   install_tool addon-graph.py erpforall-addon-graph
   install_tool test-levels.py erpforall-test
+  install_tool build-external.py erpforall-build-external
   case ":$PATH:" in *":$bindir:"*) ;; *) [ "$uninstall" = 1 ] || say "note    $bindir is not on PATH" ;; esac
 fi
 

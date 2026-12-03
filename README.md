@@ -1,10 +1,11 @@
 # ERPForAll agent kit
 
-Skills and four small tools that help an AI coding agent build correct ERPForAll
+Skills and five small tools that help an AI coding agent build, extend, test and deploy correct ERPForAll
 addons: manifest and layout, models and fields, views, menus and actions, access control, data files, tests, client
-extensions, the chatter, reports, settings, attachments, WebAssembly packages, migrations, background jobs, wizards
-and client actions, scale primitives, and pre-review checks. It works with Claude Code, OpenAI Codex CLI and Google
-Antigravity / Gemini CLI from one set of skill files.
+extensions, the chatter, reports, dynamic reports, settings, attachments, WebAssembly packages, standalone external
+repositories (inherit/override and build scripts), deployment (including fast client assets-only deploys), migrations,
+background jobs, wizards and client actions, scale primitives, and pre-review checks. It works with Claude Code,
+OpenAI Codex CLI and Google Antigravity / Gemini CLI from one set of skill files.
 
 Every skill was written from the framework's addon guide (`docs/addon-guide/`) and its real addons, and ends with a
 **Sources** list. Where the guide does not cover something, the skill says "not covered here" instead of guessing.
@@ -20,7 +21,7 @@ Licence: `MIT OR Apache-2.0`.
 
 Clone this repository, then run `install.sh` for your agent. It symlinks the skill folders (add `--copy` to copy),
 is safe to repeat, never overwrites anything it did not create, and accepts `--dry-run`, `--scope project`,
-`--project-dir DIR` and `--uninstall`. It also links four commands into `~/.local/bin` (`--no-tools` skips that).
+`--project-dir DIR` and `--uninstall`. It also links five commands into `~/.local/bin` (`--no-tools` skips that).
 
 | Agent | Command | Skills end up in |
 |---|---|---|
@@ -47,11 +48,14 @@ each vendor's documentation, and what is unconfirmed, is in [docs/agent-support.
 | `erpforall-menus-actions` | add window actions, initial `search_default_*` / `default_*` context, and menus (`lucide:` or addon SVG/PNG icons) |
 | `erpforall-security` | access rows, groups, record rules, field access, `company_access`, narrow `sudo(true)`, device API keys |
 | `erpforall-data-files` | XML and CSV data, `noupdate`, default and demo data |
-| `erpforall-extend-addon` | add fields and screens to another addon without editing it |
+| `erpforall-extend-addon` | add fields, method overrides and inherited screens to another addon without editing it |
+| `erpforall-external-addons` | develop, inherit, override and build custom addons in a separate standalone Git repository outside the main ERPForAll repo |
+| `erpforall-deploy` | build, deploy and upgrade an ERPForAll server, including fast client assets-only deploys, targeted upgrades, `.erpaddon` deploys and PG 18 rollback |
 | `erpforall-addon-tests` | lint, install, native Rust tests, component tests |
 | `erpforall-client-extensions` | custom widgets, record events, list headers, database appearance themes, brand assets and Elang extensions |
 | `erpforall-chatter` | messages, followers, activities and record history on a model; bridge addons |
 | `erpforall-reports` | declare a report and its action, QWeb templates, the print profile, printed business documents |
+| `erpforall-dynamic-reports` | build on-screen dynamic reports (data definitions or native `ReportProvider`s) with `reporting` |
 | `erpforall-settings` | settings and system parameters with a default, a floor and a bound |
 | `erpforall-attachments` | store, list, serve and move files that belong to a record (native addons) |
 | `erpforall-wasm-addons` | build, package and install a light addon as a WebAssembly package |
@@ -89,6 +93,11 @@ Python 3.10+, standard library only.
   `impact <file>...` shows what a change reaches; `context "<task>"` lists the places to read first; `export`
   prints the whole graph as JSON. A worked example with two addons and sample output is in
   [examples/README.md](examples/README.md).
+- `tools/build-external.py init|lint|build|build-assets` (command `erpforall-build-external`):
+  scaffolds and builds custom ERPForAll addons kept in a separate standalone repository outside the main ERPForAll checkout
+  (`init` for `data-only` or WebAssembly `.erpaddon` repos with `scripts/build.sh`; `lint` against `--framework-root`;
+  `build` for symlink-free data-only bundle export or `erp addon build`/`package` `.erpaddon` builds; `build-assets` for
+  fast client assets-only rebuilds via `web/scripts/build-human-ui.mjs`).
 
 ## Test levels
 

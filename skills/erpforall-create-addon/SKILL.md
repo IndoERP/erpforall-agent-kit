@@ -12,7 +12,7 @@ An addon is a folder whose name is the module name (`^[a-zA-Z0-9_]{1,256}$`). It
 | **Data-only** | `manifest.toml`, `models/*.toml`, XML/CSV data files. No `Cargo.toml`, no `src/`, nothing to compile. | You need models, fields, views, menus, actions, access rows, default and demo data. |
 | **Native** | The same folders plus a Rust crate (`Cargo.toml`, `src/lib.rs`). | You need Rust methods, overrides with `super`, `#[rpc]` endpoints, constraints or computed fields in code, binary or company-dependent fields, or client widgets. |
 
-A third form, a light addon packaged as WebAssembly, is described in the `erpforall-wasm-addons` skill.
+A third form, a light addon packaged as WebAssembly, is described in the `erpforall-wasm-addons` skill. To develop custom addons in a separate standalone Git repository outside the main ERPForAll checkout (including the `erpforall-build-external` build script), see the `erpforall-external-addons` skill; for release builds and fast assets-only deploys, see `erpforall-deploy`.
 
 Starting with data-only and adding a `Cargo.toml` plus `src/` later is mechanical: the `models/`, `views/` and `security/` folders stay.
 

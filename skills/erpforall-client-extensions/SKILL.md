@@ -76,7 +76,8 @@ registerFieldWidget("acceptance_notes.note_title", { kinds: ["char"], render: el
 - **Database appearance & server brand assets (via `static/dist/manifest.json`, see `ui-assets.md`):**
   - An installed addon can contribute a database appearance by declaring a global selection setting `<addon>.appearance` on `ir.config.setting` (with `"default"` and theme choices such as `"office-blue"`) and shipping `static/src/theme.css` under `static_files`; the shell loads `/<addon>/static/src/theme.css` and sets `data-office-theme="<value>"` (see `addons/theme_office_blue`). Only one appearance may be selected.
   - An installed addon can supply `static/brand/icon.svg`, `logo.svg` and `logo-dark.svg` under `static_files` in `static/dist/manifest.json` so `/favicon.ico` and `/erp/brand/*` (including on the login page) serve its images. At most one installed addon may ship brand images: installing a second one fails.
-- Build a deployment's client with `ERP_UI_COMPILER=/path/to/erp-ui-compile node web/scripts/build-human-ui.mjs --addons web,my_addon` (from the framework checkout); nothing is compiled in the browser.
+- **Themes, wallpaper glass and empty states**: respect the shell's CSS custom properties across light mode, dark mode (`:root[data-theme="dark"]` and `@media (prefers-color-scheme: dark)`) and wallpaper mode (`:root[data-wallpaper]`). On frosted surfaces that contain sticky or scrollable descendants, put `backdrop-filter` on a `::before` pseudo-element so the blur does not trap sticky positioning or nested overlays; avoid nested `:has()` selectors in CSS. Reuse the centered card pattern (`.view-empty-card` / `.view-empty-card-icon` in `addons/web/static/src/client/client.css`) for empty, setup-required or unavailable states.
+- Build a deployment's client with `ERP_UI_COMPILER=/path/to/erp-ui-compile node web/scripts/build-human-ui.mjs --addons web,my_addon` (from the framework checkout) or `erpforall-build-external build-assets --framework-root . --addons auto`; nothing is compiled in the browser. For fast client assets-only deploys, see skill `erpforall-deploy`.
 
 ## Registries, services and patches (Elang)
 
@@ -118,6 +119,7 @@ Saved favourites and list export/import menus (`addons/web/static/src/client/sea
 - docs/addon-guide/web-client.md
 - docs/addon-guide/ui-assets.md
 - addons/web/static/src/client/public.ts
+- addons/web/static/src/client/client.css
 - addons/web/static/src/client/registry.ts
 - addons/web/static/src/client/theme.ts
 - addons/theme_office_blue/src/lib.rs
