@@ -298,6 +298,102 @@ guard!(two, Second);
             self.assertEqual((source["line"], source["invocation"]), (5, line))
             self.assertEqual({e["line"] for e in edges if e["to"] == f"method:{name}.write"}, {5, line})
 
+    def test_macro_literal_and_optional_balanced_expression(self):
+        self.put("addons/shop/src/stock.rs", """macro_rules! gated_master {
+    ($mod:ident, $ty:ident, $group:ident, $label:literal $(, $fields:expr)?) => {
+        mod $mod {
+            #[methods($ty)] impl $ty {
+                #[method(override)] fn write() { $(check($fields);)? }
+            }
+        }
+    };
+}
+gated_master!(lot, Lot, LOTS, "Tracking, by lot");
+gated_master!(package, Package, PACKAGES, "Packages", ROUTES);
+gated_master!(
+    serial, Serial, LOTS, r#"Tracking ), by serial"#,
+    &[("field", GROUP, { label("],", 1) }), ("other", GROUP, "Other")]
+);
+#[model(name = "shop.lot")] struct Lot;
+#[model(name = "shop.package")] struct Package;
+#[model(name = "shop.serial")] struct Serial;
+""")
+        g = graph.build([self.addons])
+        self.assertEqual(g.unparsed, [])
+        for model, invocation in (("shop.lot", 10), ("shop.package", 11), ("shop.serial", 12)):
+            source, = g.models[model]["methods"]["write"]["sources"]
+            self.assertEqual((source["line"], source["invocation"]), (5, invocation))
+
+    def test_macro_identifier_forwarding_uses_outer_invocation(self):
+        self.put("addons/shop/src/mrp.rs", """macro_rules! reject_upsert {
+    ($model:ident) => {
+        #[methods($model)] impl $model {
+            #[method(override)] fn upsert() {}
+        }
+    }
+}
+macro_rules! definition_detail {
+    ($ty:ident) => {
+        #[methods($ty)] impl $ty {
+            #[method(override)] fn create() {}
+        }
+        reject_upsert!($ty);
+    };
+}
+definition_detail!(Line);
+reject_upsert!(Bom);
+definition_detail!(Routing);
+#[model(name = "shop.line")] struct Line;
+#[model(name = "shop.bom")] struct Bom;
+#[model(name = "shop.routing")] struct Routing;
+""")
+        g = graph.build([self.addons])
+        self.assertEqual(g.unparsed, [])
+        edges = graph.export_graph(g)["edges"]
+        for model, invocation in (("shop.line", 16), ("shop.bom", 17), ("shop.routing", 18)):
+            methods = g.models[model]["methods"]
+            self.assertEqual(set(methods), {"upsert"} if model == "shop.bom" else {"create", "upsert"})
+            for name, info in methods.items():
+                line = 4 if name == "upsert" else 11
+                source, = info["sources"]
+                self.assertEqual((source["line"], source["invocation"]), (line, invocation))
+                self.assertEqual({e["line"] for e in edges if e["to"] == f"method:{model}.{name}"}, {line, invocation})
+
+    def test_unsupported_macro_calls_do_not_hide_good_calls_or_guess_targets(self):
+        self.put("addons/shop/src/guards.rs", """macro_rules! guard {
+    ($ty:ident, $label:literal $(, $fields:expr)?) => {
+        #[methods($ty)] impl $ty { #[method] fn guarded() {} }
+    };
+}
+guard!(Good, "valid");
+guard!(Other, FORMAT);
+guard!(Other, "too many", A, B);
+macro_rules! multi {
+    ($ty:ident) => { guard!($ty, "one"); };
+    () => {};
+}
+multi!(Other);
+macro_rules! wrapper {
+    ($ty:ident) => { guard!($ty, "valid"); };
+}
+macro_rules! nested {
+    ($ty:ident) => { wrapper!($ty); };
+}
+nested!(Other);
+macro_rules! conditional {
+    ($ty:ident $(, $expr:expr)?) => {
+        $(#[methods($ty)] impl $ty { #[method] fn maybe() { evaluate($expr); } })?
+    };
+}
+conditional!(Other);
+#[model(name = "shop.good")] struct Good;
+#[model(name = "shop.other")] struct Other;
+""")
+        g = graph.build([self.addons])
+        self.assertEqual(set(g.models["shop.good"]["methods"]), {"guarded"})
+        self.assertEqual(g.models["shop.other"]["methods"], {})
+        self.assertEqual({line for _, line, _ in g.unparsed}, {7, 8, 10, 18, 23})
+
     def test_core_fields_exposure_and_impact(self):
         for file in graph.CORE_INPUTS:
             self.put(file, "")

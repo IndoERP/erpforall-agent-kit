@@ -579,34 +579,140 @@ def exposure_of(sources):
     return True, max(effects, key=lambda e: severity.get(e, -1), default=None)
 
 
-def method_targets(src, target, offset):
-    """Expand the single-arm, identifier-only method templates used by native addons."""
+_IDENT = r"[A-Za-z_]\w*"
+_PARAM = r"(\$" + _IDENT + r")\s*:\s*(ident|literal)"
+_ARM = re.compile(r"\s*\(\s*(?P<required>" + _PARAM + r"(?:\s*,\s*" + _PARAM + r")*)"
+                  r"(?:\s*\$\s*\(\s*,\s*(?P<optional>\$" + _IDENT + r")\s*:\s*expr\s*\)\s*\?)?\s*\)\s*=>\s*\{")
+_MACRO_PUNCT = re.compile(r"[()\[\]{},]")
+
+
+@dataclass
+class MethodMacro:
+    name: str
+    start: int
+    end: int
+    body: int
+    params: dict[str, str]
+
+
+def repeated_method(skel, start, end):
+    for m in re.compile(r"\$\s*\(").finditer(skel, start, end):
+        stop = close_of(skel, m.end() - 1)
+        if re.compile(r"#\s*\[\s*(?:methods|rpc|method|constrains|onchange|compute)\b").search(skel, m.end(), stop):
+            return True
+    return False
+
+
+def method_macros(skel):
+    # Keep unsupported definitions too: a call in their body is not a concrete invocation.
+    for m in re.finditer(r"\bmacro_rules\s*!\s*(" + _IDENT + r")\s*[({\[]", skel):
+        end = close_of(skel, m.end() - 1)
+        body, params = -1, {}
+        arm = _ARM.match(skel, m.end(), end)
+        if arm:
+            body_end = close_of(skel, arm.end() - 1)
+            if body_end >= arm.end() and skel[body_end + 1:end].strip() in ("", ";"):
+                fields = re.findall(_PARAM, arm["required"])
+                if arm["optional"]:
+                    fields.append((arm["optional"], "expr?"))
+                if len(dict(fields)) == len(fields) and not repeated_method(skel, arm.end(), body_end):
+                    body, params = arm.end() - 1, dict(fields)
+        yield MethodMacro(m[1], m.start(), end, body, params)
+
+
+def macro_args(src, opening):
+    """Split one invocation on outer commas only; commas and delimiters in literals are masked."""
+    args, ends, start = [], [")"], opening + 1
+    for m in _MACRO_PUNCT.finditer(src.skel, start):
+        c = m[0]
+        if c in "([{":
+            ends.append({"(": ")", "[": "]", "{": "}"}[c])
+        elif c in ")]}":
+            if c != ends.pop():
+                return None
+            if not ends:
+                args.append(src.clean[start:m.start()].strip())
+                return args
+        elif len(ends) == 1:
+            args.append(src.clean[start:m.start()].strip())
+            start = m.end()
+    return None
+
+
+def macro_literal(value):
+    token = _RUST_TOKENS.match(value)
+    if token and token.end() == len(value) and token.lastgroup in ("raw", "str", "chr"):
+        return True
+    return value in ("true", "false") or re.fullmatch(r"-?\s*[0-9][0-9_]*", value) is not None
+
+
+def macro_bindings(params, args, outer):
+    required = len(params) - int("expr?" in params.values())
+    if not args or not all(args) or not required <= len(args) <= len(params):
+        return None
+    bindings = {}
+    for (name, kind), value in zip(params.items(), args):
+        if kind == "ident" and not (re.fullmatch(_IDENT, value) or outer.get(value) == "ident"):
+            return None
+        if kind == "literal" and not macro_literal(value):
+            return None
+        # The optional expression is opaque: only its extent matters to this index.
+        bindings[name] = value
+    return bindings
+
+
+def same_item_level(skel, start, stop):
+    """The interval must not leave its starting scope or end inside an item/token tree."""
+    depth = 0
+    for m in _BRACKETS.finditer(skel, start, stop):
+        depth += 1 if m[0] in "([{" else -1
+        if depth < 0:
+            return False
+    return depth == 0
+
+
+def method_targets(g, src, target, offset):
+    """Resolve a local single-arm template, directly or through one identifier-forwarding wrapper."""
     if not target.startswith("$"):
         return [(target, None)]
-    for macro in re.finditer(r"macro_rules!\s*(\w+)\s*\{", src.skel[:offset]):
-        end = close_of(src.skel, macro.end() - 1)
-        if not macro.end() <= offset < end:
-            continue
-        arm = re.match(r"\s*\(([^()]*)\)\s*=>\s*\{", src.skel[macro.end():end])
-        if not arm:
-            break
-        body_end = close_of(src.skel, macro.end() + arm.end() - 1)
-        if src.skel[body_end + 1:end].strip().strip(";").strip():
-            break
-        params = [re.fullmatch(r"\s*(\$\w+)\s*:\s*ident\s*", arg) for arg in arm[1].split(",")]
-        if not all(params):
-            break
-        names = [arg[1] for arg in params]
-        if target not in names:
-            break
-        calls = []
-        for call in re.finditer(r"\b" + macro[1] + r"!\s*\(([^()]*)\)", src.skel):
-            args = [a.strip() for a in call[1].rstrip(", \n\t").split(",")]
-            if len(args) != len(params) or not all(re.fullmatch(r"\w+", a) for a in args):
-                return []
-            calls.append((args[names.index(target)], lineno(src.clean, call.start())))
-        return calls
-    return []
+    macros = list(method_macros(src.skel))
+
+    def enclosing(pos):
+        return next((macro for macro in reversed(macros) if macro.start < pos < macro.end), None)
+
+    def calls(macro, param, allow_wrapper):
+        results = []
+        if macro.params.get(param) != "ident" or sum(m.name == macro.name for m in macros) != 1:
+            return results
+        for m in re.finditer(r"\b" + macro.name + r"\s*!\s*([({\[])", src.skel):
+            line = lineno(src.clean, m.start())
+            outer = enclosing(m.start())
+            # The name must refer to this local definition, not a path or a different scope.
+            anchor = outer.start if outer else m.start()
+            in_scope = (anchor > macro.end and not src.skel[:m.start()].rstrip().endswith("::")
+                        and same_item_level(src.skel, macro.end + 1, anchor))
+            args = macro_args(src, m.end() - 1) if m[1] == "(" else None
+            bindings = macro_bindings(macro.params, args, outer.params if outer else {})
+            if in_scope and bindings:
+                value = bindings[param]
+                if not outer:
+                    results.append((value, line))
+                    continue
+                # Forward only an unconditional item in the wrapper body, not a call inside
+                # a repetition, another invocation, or an arbitrary Rust expression.
+                if allow_wrapper and outer.body >= 0 and outer.params.get(value) == "ident":
+                    before = src.skel[outer.body + 1:m.start()].strip()
+                    if (not before or before.endswith(("}", ";"))) and same_item_level(src.skel, outer.body + 1, m.start()):
+                        results.extend(calls(outer, value, False))
+                        continue
+            g.bad(src.path, line, f"unsupported invocation of method template {macro.name}!")
+        return results
+
+    macro = enclosing(offset)
+    targets = calls(macro, target, True) if macro and macro.body >= 0 else []
+    if not targets:
+        g.bad(src.path, lineno(src.clean, offset), f"unsupported or uninstantiated method template {target}")
+    return targets
 
 
 class RustIndex:
@@ -774,9 +880,7 @@ class RustIndex:
             if parent:
                 self.g.model(name)["inherits"].append(parent)
         for src, ln, typ, bo, offset in self.methods:
-            targets = method_targets(src, typ, offset)
-            if not targets:
-                self.g.bad(src.path, ln, f"unsupported or uninstantiated method template {typ}")
+            targets = method_targets(self.g, src, typ, offset)
             for target, call in targets:
                 model = self.target(src, target, call or ln, "#[methods]")
                 if model and model not in self.g.models:
