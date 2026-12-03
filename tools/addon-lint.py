@@ -283,14 +283,14 @@ MANIFEST_KEYS = {
     "uninstall_hook", "exact_only", "external_dependencies", "wasm", "extra",
 }
 MODEL_KEYS = {"name", "extend", "inherit", "description", "order", "rec_name", "table", "transient",
-              "abstract", "field", "company_access", "audit_reads", "transient_max_age_seconds",
+              "abstract", "field", "key", "company_access", "audit_reads", "transient_max_age_seconds",
               "transient_max_count"}  # company_access: seen in sample_library
 FIELD_TYPES = {"boolean", "integer", "bigint", "float", "monetary", "char", "text", "html", "selection",
-               "date", "datetime", "json", "many2one", "one2many", "many2many"}
+               "date", "datetime", "date_range", "datetime_range", "json", "many2one", "one2many", "many2many"}
 FIELD_KEYS = {"name", "type", "string", "help", "required", "readonly", "store", "copy", "groups",
               "index", "default", "related", "size", "digits", "currency_field", "selection",
               "selection_add", "comodel", "inverse", "relation", "column1", "column2", "ondelete",
-              "domain", "context", "check_company", "collation"}
+              "domain", "context", "check_company", "collation", "bounds"}
 RELATIONAL = {"many2one", "one2many", "many2many"}
 ROOTS_OK = {"erp"}
 ROOTS_LEGACY = {"odoo", "openerp", "data"}
@@ -584,6 +584,32 @@ class Linter:
                 info["partial"] = True  # fields may come from elsewhere: do not check view fields
             for fd in model.get("field", []):
                 self._check_field(f, mname, fd)
+            keys = model.get("key", [])
+            if not isinstance(keys, list):
+                self.add("E", f, None, f"{mname}: use [[model.key]] tables")
+            else:
+                for key in keys:
+                    self._check_key(f, mname, key)
+
+    def _check_key(self, f: Path, mname: str, key) -> None:
+        if not isinstance(key, dict):
+            self.add("E", f, None, f"{mname}: use [[model.key]] tables")
+            return
+        for item in key.keys() - {"name", "fields", "message", "nulls_distinct", "without_overlaps"}:
+            self.add("E", f, None, f"{mname}: unknown business key option {item!r}")
+        for prop in ("name", "message"):
+            if not isinstance(key.get(prop), str) or not key[prop].strip():
+                self.add("E", f, None, f"{mname}: a key needs a nonempty {prop}")
+        temporal = "without_overlaps" in key
+        fields = key.get("fields", [])
+        if not isinstance(fields, list) or any(not isinstance(v, str) or not v for v in fields):
+            self.add("E", f, None, f"{mname}: key fields must be an array of field names")
+        elif not fields and not temporal:
+            self.add("E", f, None, f"{mname}: an ordinary key needs fields")
+        if temporal and (not isinstance(key["without_overlaps"], str) or not key["without_overlaps"]):
+            self.add("E", f, None, f"{mname}: without_overlaps needs a period field name")
+        if "nulls_distinct" in key and (temporal or not isinstance(key["nulls_distinct"], bool)):
+            self.add("E", f, None, f"{mname}: nulls_distinct must be a boolean on an ordinary key")
 
     def _check_field(self, f: Path, mname: str, fd: dict) -> None:
         fname = fd.get("name", "?")
@@ -597,6 +623,11 @@ class Linter:
         if t not in FIELD_TYPES:
             self.add("E", f, None, f"{where}: type {t!r} is not one of {sorted(FIELD_TYPES)}")
             return
+        if t in ("date_range", "datetime_range"):
+            if fd.get("bounds") not in ("[)", "[]"):
+                self.add("E", f, None, f"{where}: range bounds must be '[)' or '[]'")
+        elif "bounds" in fd:
+            self.add("E", f, None, f"{where}: bounds only applies to range fields")
         if t in RELATIONAL and "comodel" not in fd:
             self.add("E", f, None, f"{where}: {t} needs comodel")
         if t == "one2many" and "inverse" not in fd:

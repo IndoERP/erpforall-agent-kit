@@ -526,6 +526,48 @@ class ModelsTest(LintCase):
     def models(self, text):
         write(self.addon, "models/10_item.toml", text)
 
+    def test_business_and_temporal_keys(self):
+        self.models('''
+            [[model]]
+            name = "shop.item"
+            [[model.field]]
+            name = "name"
+            type = "char"
+            [[model.field]]
+            name = "period"
+            type = "date_range"
+            bounds = "[)"
+            [[model.key]]
+            name = "_ref"
+            fields = ["name"]
+            nulls_distinct = true
+            message = "Duplicate reference"
+            [[model.key]]
+            name = "_period"
+            without_overlaps = "period"
+            message = "Overlapping reservation"
+        ''')
+        self.assertFalse(any("key" in msg or "range" in msg for msg in self.messages()))
+
+    def test_invalid_key_shape_and_policy(self):
+        self.models('''
+            [[model]]
+            name = "shop.item"
+            [[model.key]]
+            name = "_a"
+            typo = true
+            fields = "name"
+            [[model.key]]
+            name = "_b"
+            without_overlaps = "period"
+            nulls_distinct = false
+            message = "Overlap"
+        ''')
+        self.assertHas("key needs a nonempty message")
+        self.assertHas("unknown business key option 'typo'")
+        self.assertHas("key fields must be an array")
+        self.assertHas("boolean on an ordinary key")
+
     def test_unknown_keys_and_types(self):
         self.models("""
             [[model]]
