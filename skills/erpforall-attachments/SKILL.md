@@ -6,12 +6,24 @@ description: Attach files to records from a native ERPForAll addon with the base
 # Attachments on records
 
 `ir.attachment` holds the metadata (name, parent record, type, URL, checksum, size, media type); the bytes are a blob
-addressed by its SHA-256 in a store all nodes share, so identical files are stored once per database. An addon uses
-the functions of `erp_addon_base::attachments` (a **native** addon: depend on `erp-addon-base`). Never write SQL
-against the attachment tables and never touch a file path. For a file that is a field value, see the binary and image
-fields page (`binary-image-fields.md`).
+addressed by its SHA-256 in a store all nodes share, so identical files are stored once per database. Business addons
+use `erp_sdk::attachments` to bind a staged file to a record. The base addon implements the underlying attachment
+service. For a file that is a field value, see the binary and image fields page (`binary-image-fields.md`).
 
-## Attach inside your transaction
+## Stream an original file to its record
+
+1. From the signed-in web client, call `postAttachmentUpload(file, csrf)` on the transport. It sends one
+   `multipart/form-data` part named `file` to `POST /erp/attachments/upload`. The route requires the session
+   cookie, a same-origin request and `X-CSRF-Token`, and checks the caller's attachment creation rights and size limit.
+2. The response contains `upload_id`, `size`, `mimetype` and `checksum` (SHA-1). Pass the transient
+   `upload_id` to the business record's supported method under the same actor. Inside that method, check the
+   caller's record and workflow permissions. Call `erp_sdk::attachments::bind_upload(tx, model, id, name, &upload_id)`
+   in the transaction. Its result carries the permanent attachment ID, size and SHA-256.
+3. For example, `hr.expense.history.receipt.restore_upload` verifies the size and SHA-256 against the original
+   receipt before sealing it. Its `action_download` checks the caller's access and returns the authenticated
+   content URL. After an interrupted client request, re-read the receipt and check the saved original before retrying.
+
+## Attachment primitives in the base addon
 
 ```rust
 use erp_addon_base::attachments::{self, AttachmentContent, NewAttachment, ParentRef, UploadId};
@@ -83,9 +95,7 @@ Settings or the checked parameter API, never by writing the tables.
 
 ## Not covered here
 
-Binary fields stored as attachments, public or token links, `/web/image` paths and scanning or encryption (not built
-yet); the streaming HTTP upload route (planned); the store's operation and the ownership and cleanup primitives for
-native maintenance code: read `attachments.md`. The full error table is in `attachments.md`, "Errors you will meet".
+See `attachments.md` for store operations, ownership, maintenance and the full error table.
 
 ## Sources
 
@@ -97,3 +107,7 @@ native maintenance code: read `attachments.md`. The full error table is in `atta
 - addons/base/data/ir_config_parameter_data.xml
 - addons/base/security/ir.access.csv
 - addons/mail/src/post.rs
+- addons/hr_expense/src/history/stream.rs
+- addons/web/static/src/client/transport.ts
+- crates/erp-sdk/src/native/attachments.rs
+- crates/erp-server/src/web/upload.rs
