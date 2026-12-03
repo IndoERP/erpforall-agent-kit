@@ -65,6 +65,9 @@ each vendor's documentation, and what is unconfirmed, is in [docs/agent-support.
 | `erpforall-orm-scale` | use business keys, batch `upsert`, `row_version` optimistic concurrency and `#[search_method]` providers |
 | `erpforall-review` | run the pre-review checklist and static/security/migration/client quality checks before submitting |
 | `erpforall-for-odoo-developers` | map Odoo concepts to ERPForAll |
+| `erpforall-functional-implementation` | plan functional discovery, fit-gap, configuration, UAT and go-live |
+| `erpforall-data-migration` | migrate legacy master and opening data with staged ETL/ELT, reconciliation and cutover |
+| `erpforall-development-patterns` | choose reuse, extension or new development before designing a workflow, view, dashboard or report |
 | `erpforall-knowledge-graph` | look up what your own addons define before writing against it |
 
 ## Optional companion: ECC reviewers
@@ -86,12 +89,13 @@ Python 3.10+, standard library only.
 - `tools/addon-lint.py <addon-dir> [--addons-path DIR]...` (command `erpforall-addon-lint`): static checks for
   manifest/data file mismatches, access CSV shape, XML structure and root, references used before they are defined,
   model and field names, and model-file keys. It is not a substitute for installing the addon.
-- `tools/addon-graph.py [--addons-path DIR]... [--framework-root DIR] summary|model|field|impact|context|export` (command `erpforall-addon-graph`):
+- `tools/addon-graph.py [--addons-path DIR]... [--framework-root DIR] summary|addon|model|field|impact|context|export` (command `erpforall-addon-graph`):
   a graph of your own addons (models, fields, RPC methods, views, menus, actions, access rows, inheritance, addon
   dependencies), each fact with `path:line`. From the ERPForAll root it also indexes core models, fields and methods.
   Pass `--framework-root DIR` to include the core from a standalone addon project. `model` and `field` exit 1 on a miss;
   `impact <file>...` shows what a change reaches; `context "<task>"` lists the places to read first; `export`
-  prints the whole graph as JSON. A worked example with two addons and sample output is in
+  prints the whole graph as JSON. Use `addon NAME` for its source location, declared dependencies,
+  direct dependents in the indexed paths, and model definitions and extensions. A worked example with two addons and sample output is in
   [examples/README.md](examples/README.md).
 - `tools/build-external.py init|lint|build|build-assets` (command `erpforall-build-external`):
   scaffolds and builds custom ERPForAll addons kept in a separate standalone repository outside the main ERPForAll checkout

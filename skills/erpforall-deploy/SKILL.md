@@ -5,6 +5,8 @@ description: Build, deploy, upgrade and roll back an ERPForAll server - release 
 
 # Deploy and upgrade ERPForAll
 
+For a new rollout or legacy cutover, use `erpforall-functional-implementation` and `erpforall-data-migration` for the business and data gates. This skill covers the technical release, not business acceptance.
+
 A serving node needs three artifacts from a build machine: the `erp` binary, a clean `addons/` directory with **no symbolic links** (no `node_modules` or `target`), and the compiled client assets directory (`web/dist/human-ui/` containing `manifest.json`, `client.<sha>.js` and `client.<sha>.css`).
 
 Always rehearse database upgrades on a restored copy of the database first.

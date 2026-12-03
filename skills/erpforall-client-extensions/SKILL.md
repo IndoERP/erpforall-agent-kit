@@ -5,6 +5,8 @@ description: Add web client code to an ERPForAll addon - a custom field widget, 
 
 # Web client extensions (native addons)
 
+Before proposing a new surface or addon, use `erpforall-development-patterns` to check whether the existing workflow can be reused or extended.
+
 Client code needs a **native** addon with a client build; a data-only addon cannot ship JavaScript or TypeScript. Prefer a built-in `widget="..."` in the view first (see `erpforall-views`). A custom widget does not grant data access: the server still authorizes descriptors, reads, onchange and writes for the real user.
 
 ## Layout and manifest

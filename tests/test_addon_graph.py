@@ -140,6 +140,25 @@ class CommandTests(Base):
         self.assertIn("2 addons", out)
         self.assertIn("not understood", out)
 
+    def test_addon_lookup(self):
+        code, raw = self.run_cli("addon", "shop", "--json")
+        self.assertEqual(code, 0)
+        data = json.loads(raw)
+        self.assertEqual(data["at"], "addons/shop/manifest.toml:1")
+        self.assertEqual(data["depends"], ["base"])
+        self.assertEqual(data["direct_dependents"], [
+            {"addon": "loyalty", "at": "addons/loyalty/manifest.toml:1"}])
+        self.assertEqual([(d["model"], d["how"]) for d in data["declarations"]],
+                         [("shop.customer", "defines"), ("shop.order", "defines")])
+        code, out = self.run_cli("addon", "loyalty")
+        self.assertEqual(code, 0)
+        self.assertIn("extends shop.order (addons/loyalty/models/10_card.toml:", out)
+
+    def test_addon_lookup_miss(self):
+        code, raw = self.run_cli("addon", "shopp", "--json")
+        self.assertEqual(code, 1)
+        self.assertEqual(json.loads(raw), {"exists": False, "did_you_mean": ["shop"]})
+
     def test_model(self):
         code, out = self.run_cli("model", "shop.order")
         self.assertEqual(code, 0)

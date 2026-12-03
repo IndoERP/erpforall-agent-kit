@@ -38,6 +38,7 @@ Run these checks before setting a change ready for review or opening a pull requ
 
 ## 5. Views and client extensions
 
+- **Reuse decision:** for a new or changed view, menu, action, dashboard or report, review the candidates and rationale required by `erpforall-development-patterns`. Reject parallel surfaces for the same workflow without a documented gap.
 - **XPath selectors:** never match `<xpath>` or locator nodes by translated attributes (`string`, `help`, `placeholder`, `confirm`, `title`); match by `@name`, tag structure, or `hasclass(...)` (`views.md`).
 - **Widget & component discipline:** field widgets emit edits via `props.change(value)` (never bypassing form state with direct writes), unregister listeners/timers/overlays inside `dispose()`, and attach cleanly in `static/dist/manifest.json` (`human-client-extensions.md`).
 - **Commit hygiene:** signed off (`git commit -s`), no unrelated edits, no generated files edited by hand, tests run for the changed behaviour. `scripts/check-dco.py BASE HEAD` fails on any non-merge commit without `Signed-off-by:`; `git rebase --signoff BASE` adds it to commits already made.

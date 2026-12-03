@@ -5,6 +5,8 @@ description: Write ERPForAll views - list, form and search XML in ir.ui.view rec
 
 # Views
 
+Before proposing a new surface or addon, use `erpforall-development-patterns` to check whether the existing workflow can be reused or extended.
+
 Views are `<record model="ir.ui.view">` entries in a data file (listed in the manifest `data`). The file root is **`<erp>`** (legacy `<odoo>`, `<openerp>`, `<data>` are still read; write `<erp>`).
 
 ## List, form, search

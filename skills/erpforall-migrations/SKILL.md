@@ -5,6 +5,8 @@ description: "Write ERPForAll schema and data migrations for an addon upgrade - 
 
 # Migrations: upgrading data and schema
 
+For importing data from another system, use `erpforall-data-migration` instead. This skill covers upgrade hooks inside an installed addon.
+
 When an installed addon is upgraded to a newer manifest `version`, its migrations run inside the upgrade's single PostgreSQL transaction: any failure rolls back schema changes, data files and migrations together. Fresh installs and reinits (`init` mode) run no migrations.
 
 ## Which migrations run, and in what order

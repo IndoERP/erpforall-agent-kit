@@ -5,6 +5,8 @@ description: Develop, build, inherit and override custom ERPForAll addons in a s
 
 # Custom addons in a standalone repository (and complete inherit/override guide)
 
+Before proposing a new surface or addon, use `erpforall-development-patterns` to check whether the existing workflow can be reused or extended.
+
 You do **not** need to fork or edit the main ERPForAll repository to build custom addons. Keep your custom addons in their own Git repository and combine them with an ERPForAll checkout or deployment using `addons_path` or `.erpaddon` WebAssembly packages.
 
 ## 1. Choose the external addon kind
