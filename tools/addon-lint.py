@@ -856,6 +856,12 @@ class Linter:
             return
         if arch.get("type") != "xml":
             self.add("W", p, arch.lineno, 'arch should be type="xml"')
+        for child in arch:
+            for node in child.iter():
+                if node.tag == "field" and not (inherit is not None and node.get("position")):
+                    if any(part.tag in ("list", "tree", "form", "kanban") for part in node):
+                        self.add("E", p, node.lineno, "a field cannot contain an inline view; "
+                                 "declare the related view separately and set list_view_ref or form_view_ref in context")
         root = arch[0]
         if inherit is None:
             if root.tag == "tree":

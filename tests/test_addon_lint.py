@@ -472,6 +472,19 @@ class ViewRootTest(LintCase):
         self.assertHas("view root <map> is a view type of addon 'web_map'", level="W", addons_paths=[self.root])
         self.assertHas("(dependencies not found in --addons-path: ghost)", level="W", addons_paths=[self.root])
 
+    def test_inline_relation_view_is_refused_in_base_and_extended_forms(self):
+        self.view("base_form_nested", '<form><field name="lines"><list/></field></form>')
+        self.append_views('''<record id="inherit_nested" model="ir.ui.view">
+            <field name="model">shop.item</field><field name="inherit_id" ref="base_form_nested"/>
+            <field name="arch" type="xml"><field name="name" position="after">
+            <field name="lines"><form/></field></field></field></record>''')
+        self.assertEqual(sum("cannot contain an inline view" in m for m in self.messages("E")), 2)
+
+    def test_separate_relation_view_references_are_allowed(self):
+        self.view("form_ref", """<form><field name="lines"
+            context="{'list_view_ref': 'shop.line_list'}"/></form>""")
+        self.assertFalse(any("inline view" in m for m in self.messages("E")))
+
     def test_unknown_view_root_warns(self):
         self.view("v_gantt", '<gantt date_start="date"/>')
         self.assertHas("view root <gantt> is not a view type this lint knows", level="W")
