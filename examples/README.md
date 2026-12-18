@@ -67,3 +67,5 @@ status 1 means "not declared in these addons". After a change it runs `impact` o
 The addons are data-only, so there are no `rpc` or `method` nodes and no model-to-model `inherits` edges here; a native
 addon with `#[methods]` blocks produces them (see the skill). The graph covers your addons only: `base` and other
 framework models are outside it.
+
+Explore the [applications included with ERPForAll](https://erfora.org/#applications) or return to the [agent kit guide](../README.md).

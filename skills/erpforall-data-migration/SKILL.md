@@ -27,4 +27,4 @@ Dataset inventory, mapping/crosswalk, batch manifest, reject log, reconciliation
 - addons/product/views/product_template_views.xml
 - addons/product/views/product_uom_views.xml
 - addons/account/views/account_journal_views.xml
-- addons/stock_account/src/valuation_02_journal.rs
+- addons/valuation/src/accounting_evidence.rs

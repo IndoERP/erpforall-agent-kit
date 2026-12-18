@@ -1,5 +1,7 @@
 # ERPForAll agent kit
 
+[ERPForAll website](https://erfora.org/) · [Platform architecture](https://erfora.org/#platform) · [Framework source](https://github.com/IndoERP/ERPForAll)
+
 Skills and five small tools that help an AI coding agent build, extend, test and deploy correct ERPForAll
 addons: manifest and layout, models and fields, views, menus and actions, access control, data files, tests, client
 extensions, the chatter, reports, dynamic reports, settings, attachments, WebAssembly packages, standalone external

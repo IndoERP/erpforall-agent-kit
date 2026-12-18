@@ -26,4 +26,4 @@ Process / role / company | standard setup or gap | evidence at target revision |
 - addons/stock/views/stock_picking_views.xml
 - addons/account/views/account_invoice_views.xml
 - addons/account/views/account_bank_statement_views.xml
-- addons/stock_account/src/valuation_02_journal.rs
+- addons/valuation/src/accounting_evidence.rs
