@@ -1,6 +1,6 @@
 # ERPForAll agent kit
 
-[ERPForAll website](https://erfora.org/) · [Platform architecture](https://erfora.org/#platform) · [Framework source](https://github.com/IndoERP/ERPForAll)
+[ERPForAll website](https://erfora.org/) · [Agent Kit guide](https://erfora.org/en/agent-kit/) · [Development](https://erfora.org/en/development/) · [Framework source](https://github.com/IndoERP/ERPForAll)
 
 Skills and five small tools that help an AI coding agent build, extend, test and deploy correct ERPForAll
 addons: manifest and layout, models and fields, views, menus and actions, access control, data files, tests, client
@@ -8,6 +8,10 @@ extensions, the chatter, reports, dynamic reports, settings, attachments, WebAss
 repositories (inherit/override and build scripts), deployment (including fast client assets-only deploys), migrations,
 background jobs, wizards and client actions, scale primitives, and pre-review checks. It works with Claude Code,
 OpenAI Codex CLI and Google Antigravity / Gemini CLI from one set of skill files.
+
+**Which addon adds the Loans page to a book?** Follow the [five-minute example](examples/README.md#try-it-five-minutes)
+to trace the form from `library` to the inherited view in `library_loans`. The examples run without a server.
+Use the same check before changing a shared view in an existing project.
 
 Every skill was written from the framework's addon guide (`docs/addon-guide/`) and its real addons, and ends with a
 **Sources** list. Where the guide does not cover something, the skill says "not covered here" instead of guessing.
